@@ -6021,3 +6021,26 @@ menyediakan `log`, `logSession`, `clear`, `beginRun`, serta `finishRun`.
 
 **Verifikasi.** Build + seluruh test suite lulus, termasuk 2 test baru
 `PingBook` (pemotongan log dan siklus begin/finish yang membangun ringkasan).
+
+## D112 — Filter negara di tabel Server
+
+**Latar.** Kolom bendera sudah bisa diurutkan, tapi tidak bisa difilter;
+mencari "semua server Jepang" hanya bisa lewat teks yang kebetulan memuat nama.
+
+**Keputusan.**
+
+- `ServerCatalog.countryFilter` + parameter `country:` (default `nil`) di
+  `applyFilters`/`pingTargets`, sehingga semua jalur yang memakai filter yang
+  sama (tabel Server, pratinjau di Sambung, sasaran Ping All) konsisten.
+- Perbandingan **case-insensitive**: feed menulis `jp`, `JP`, atau campuran.
+- Isi dropdown dihitung dari SELURUH node dan di-cache saat
+  `computeFilteredNodes` (`countryCounts`) — alasan yang sama dengan dropdown
+  sumber (D66): daftar pilihan tidak boleh menyusut hanya karena filter lain
+  sedang aktif.
+- Dropdown, bukan deretan chip: daftar negara bisa puluhan.
+- Satu helper `filterPill` untuk dua kapsul filter (sumber & negara),
+  menggantikan gaya yang tadinya ditulis inline.
+
+**Verifikasi.** 610 test lulus (3 baru: case-insensitive + kombinasi,
+sasaran ping, dan cache `countryCounts` yang tidak tersaring), build sukses,
+localization EN == ID.

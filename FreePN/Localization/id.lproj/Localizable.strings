@@ -550,3 +550,6 @@
 "action_clear_selection" = "Batal pilih";
 
 "ping_log_ok_upper" = "≤ %d ms (batas atas)";
+
+"filter_all_countries" = "Semua negara";
+"filter_country_help" = "Tampilkan hanya server dari negara ini";

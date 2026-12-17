@@ -140,7 +140,8 @@ extension AppState {
         // di sini dan itu salah: filter yang tidak kecocokannya akan memicu
         // ping ke ribuan server.
         let targets = ServerCatalog.pingTargets(nodes: nodes, search: searchText,
-                                       proto: protoFilter, source: activeSourceFilter)
+                                       proto: protoFilter, source: activeSourceFilter,
+                                       country: countryFilter)
         guard !targets.isEmpty else {
             pingBook.notice = L10n.string("ping_no_target")
             return

@@ -550,3 +550,6 @@
 "action_clear_selection" = "Clear selection";
 
 "ping_log_ok_upper" = "≤ %d ms (upper bound)";
+
+"filter_all_countries" = "All countries";
+"filter_country_help" = "Show only servers from this country";

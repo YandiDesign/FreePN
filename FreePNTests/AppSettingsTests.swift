@@ -924,3 +924,40 @@ final class PingBookTests: XCTestCase {
         XCTAssertEqual(b.summary?.byFailure[.timeout], 2)
     }
 }
+
+/// Filter negara: case-insensitive, bisa digabung dengan filter lain, dan ikut
+/// menentukan sasaran Ping All.
+final class CountryFilterTests: XCTestCase {
+    private let nodes = [
+        ProxyNode(id: "jp1", name: "JP", proto: .trojan, host: "a.com", port: 443, credential: "c", countryCode: "JP"),
+        ProxyNode(id: "jp2", name: "JP2", proto: .vmess, host: "b.com", port: 443, credential: "c", countryCode: "jp"),
+        ProxyNode(id: "us", name: "US", proto: .trojan, host: "c.com", port: 443, credential: "c", countryCode: "US"),
+        ProxyNode(id: "none", name: "N", proto: .trojan, host: "d.com", port: 443, credential: "c"),
+    ]
+
+    func testCountryFilterIsCaseInsensitiveAndCombines() {
+        XCTAssertEqual(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil, source: nil, country: "JP").map(\.id), ["jp1", "jp2"])
+        XCTAssertEqual(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: .vmess, source: nil, country: "JP").map(\.id), ["jp2"])
+        XCTAssertEqual(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil, source: nil, country: nil).count, 4)
+        XCTAssertTrue(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil, source: nil, country: "ZZ").isEmpty)
+    }
+
+    func testPingTargetsFollowCountry() {
+        XCTAssertEqual(ServerCatalog.pingTargets(nodes: nodes, search: "", proto: nil, source: nil, country: "US").map(\.id), ["us"])
+    }
+
+    /// Dropdown negara dihitung dari SELURUH node (tidak menyusut saat filter
+    /// lain aktif), dan memilih satu negara benar-benar menyaring tabel.
+    @MainActor
+    func testCatalogCountsAndFiltersByCountry() {
+        let c = ServerCatalog()
+        c.nodes = nodes
+        XCTAssertEqual(c.countryCounts["JP"], 2)
+        XCTAssertEqual(c.countryCounts["US"], 1)
+        c.countryFilter = "US"
+        XCTAssertEqual(c.filteredNodes.map(\.id), ["us"])
+        c.protoFilter = .vmess
+        XCTAssertEqual(c.countryCounts["JP"], 2, "daftar negara tidak boleh ikut tersaring")
+        XCTAssertTrue(c.filteredNodes.isEmpty, "negara + protokol digabung (AND)")
+    }
+}

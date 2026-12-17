@@ -207,11 +207,14 @@ struct ServersView: View {
 
                 sourceDropdown
 
+                countryDropdown
+
                 if state.hasActiveFilter {
                     Button("action_clear_filter") {
                         state.searchText = ""
                         state.protoFilter = nil
                         state.sourceFilter = nil
+                        state.countryFilter = nil
                     }
                     .font(Theme.font(.caption))
                     .foregroundColor(Palette.mint)
@@ -308,7 +311,7 @@ struct ServersView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
+            filterPill(isActive: active != nil) {
                 if let id = active, let s = state.sources.first(where: { $0.id == id }) {
                     if s.isStarred {
                         Image(systemName: "star.fill")
@@ -321,23 +324,6 @@ struct ServersView: View {
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
             }
-            .font(Theme.font(.callout))
-            .foregroundColor(active == nil ? Palette.textSecondary : Palette.abyss)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 15)
-            .padding(.vertical, 7)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(active == nil
-                          ? AnyShapeStyle(Palette.navyDeep.opacity(0.6))
-                          : AnyShapeStyle(Palette.mint))
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(active == nil ? Palette.border
-                                  : Color.white.opacity(0.32), lineWidth: 1)
-            )
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -361,6 +347,74 @@ struct ServersView: View {
                 if a.isStarred != b.isStarred { return a.isStarred }
                 return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
             }
+    }
+
+    /// Filter negara. Sama alasannya dengan sumber: daftar bisa panjang, jadi
+    /// dropdown yang bisa dibuka, bukan deretan chip.
+    ///
+    /// Isinya dihitung dari SELURUH node (bukan yang sedang terfilter) supaya
+    /// memilih filter kedua tidak menyembunyikan pilihan lain.
+    private var countryDropdown: some View {
+        let active = state.countryFilter
+        let items = state.countryCounts.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }
+        return Menu {
+            Button { state.countryFilter = nil } label: {
+                Label {
+                    Text("filter_all_countries")
+                } icon: {
+                    Image(systemName: active == nil ? "checkmark" : "")
+                }
+            }
+            if !items.isEmpty { Divider() }
+            ForEach(items, id: \.key) { code, n in
+                Button { state.countryFilter = code } label: {
+                    Label {
+                        Text(verbatim: "\(CountryInfer.flagEmoji(for: code)) "
+                            + "\(CountryInfer.displayName(for: code) ?? code) · \(n)")
+                    } icon: {
+                        Image(systemName: active == code ? "checkmark" : "")
+                    }
+                }
+            }
+        } label: {
+            filterPill(isActive: active != nil) {
+                if let active {
+                    Text(CountryInfer.flagEmoji(for: active))
+                    Text(verbatim: CountryInfer.displayName(for: active) ?? active)
+                } else {
+                    Text("filter_all_countries")
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: true, vertical: false)
+        .help(Text("filter_country_help"))
+    }
+
+    /// Bentuk kapsul filter yang sama untuk sumber dan negara.
+    private func filterPill<Content: View>(isActive: Bool,
+                                          @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 6) { content() }
+            .font(Theme.font(.callout))
+            .foregroundColor(isActive ? Palette.abyss : Palette.textSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 7)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isActive ? AnyShapeStyle(Palette.mint)
+                          : AnyShapeStyle(Palette.navyDeep.opacity(0.6)))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(isActive ? Color.white.opacity(0.32) : Palette.border,
+                                  lineWidth: 1)
+            )
     }
 
     private var protoChips: some View {

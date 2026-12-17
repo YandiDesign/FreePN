@@ -83,6 +83,10 @@ public final class AppState: ObservableObject {
     public var sourceFilter: String? {
         get { catalog.sourceFilter } set { catalog.sourceFilter = newValue }
     }
+    public var countryFilter: String? {
+        get { catalog.countryFilter } set { catalog.countryFilter = newValue }
+    }
+    public var countryCounts: [String: Int] { catalog.countryCounts }
     public var sort: ServerSort {
         get { catalog.sort } set { catalog.sort = newValue }
     }
