@@ -6186,3 +6186,40 @@ terakhir juga footgun: proses app di-bypass dari tunnel, jadi request langsung
 selalu menunjukkan IP ASLI user.
 
 **Verifikasi.** `xcodebuild clean build`: **0 warning**. 626 test lulus.
+
+## D119 — Unslop pass: graphite ramp, quiet chrome (18-Des-2026)
+
+**Permintaan.** Redesain tampilan dengan panduan unslop, mode gelap memakai
+`#161616` dan `#242424`.
+
+**Arah.**
+
+- **Produk:** klien VPN macOS yang mengumpulkan feed server gratis dan
+  membuktikan mana yang benar-benar hidup.
+- **Karakter:** tenang, presisi, sedikit teknis.
+- **Dunia:** instrumen panel di malam hari.
+- **Momen:** peta dunia titik-titik dan cincin daya di layar Sambung.
+- **Signature:** titik status hidup (terbukti / belum diuji / mati).
+
+**Perubahan per pass.**
+
+1. **Warna.** Satu ramp graphite netral: `#161616` halaman, `#242424` kartu,
+   `#121212` permukaan terdalam/sidebar, `#1A1A1A` well, `#2C2C2C` terangkat.
+   Tiga peran teks (`#EDEDED`, `#A1A1A6`, `#85858B`), border hairline netral.
+   Aksen mint (merek dari logo) tetap, dipakai hemat. Warna protokol diredam.
+2. **Hapus dekorasi.** Dua wash radial mint/biru di backdrop dihapus; sidebar
+   tidak lagi bergradien; kartu dan tabel tidak lagi berbayang (di tema gelap
+   kedalaman datang dari langkah permukaan + hairline).
+3. **Tombol utama solid**, bukan gradien dua hue.
+4. **Tipe.** `screenTitle` 600 (bukan 700), wordmark 18/600, `overline` 600;
+   label uppercase ber-tracking dihapus.
+5. **Copy.** Judul layar Sambung = "Sambung", bukan sapaan menurut jam.
+6. **Spacing.** Padding halaman 22 -> 24 (grid 4), tinggi baris tabel 9 -> 8.
+7. **Motion/ikon.** Tidak ada yang ditambah: denyut cincin hanya saat
+   bekerja, pin peta hanya saat tunnel aktif.
+
+**Yang TIDAK diubah.** Struktur dan isi layar, semua fitur, komponen, dan
+lokalisasi. Screenshot di README masih versi lama (navy) dan perlu dibuat
+ulang dari GUI.
+
+**Verifikasi.** Build sukses tanpa warning, seluruh test suite lulus.

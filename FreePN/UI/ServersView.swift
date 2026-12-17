@@ -20,7 +20,7 @@ struct ServersView: View {
             table
             pingFooter
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, 24)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(isPresented: $showPingLog) { pingLogSheet }

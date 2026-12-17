@@ -40,7 +40,7 @@ struct MacSpoofView: View {
                 .padding(16)
                 .freepnCard()
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 24)
             .padding(.vertical, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -39,7 +39,6 @@ public struct TableCard<Header: View, Content: View>: View {
             RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                 .strokeBorder(Palette.border, lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.25), radius: 14, y: 6)
     }
 }
 
@@ -62,7 +61,7 @@ public struct TableRowView<Content: View>: View {
     public var body: some View {
         content
             .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)

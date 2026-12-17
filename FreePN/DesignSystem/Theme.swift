@@ -8,67 +8,73 @@ import SwiftUI
 /// warna dasar berubah.
 public enum Palette {
     // MARK: - Dasar
-    /// Latar jendela paling dalam (tepi).
-    public static let abyss = Color(red: 0.016, green: 0.043, blue: 0.086)
-    /// Latar panel utama.
-    public static let navy = Color(red: 0.035, green: 0.086, blue: 0.157)
-    public static let navyDeep = Color(red: 0.024, green: 0.063, blue: 0.122)
+    // Satu ramp graphite netral. Angka jangkar dari permintaan user:
+    // halaman #161616 dan kartu #242424; sisanya adalah langkah di antaranya,
+    // bukan hue lain. Tema gelap dipaksa (lihat FreePNApp), jadi tidak ada
+    // varian terang yang perlu dijaga.
+    /// Permukaan paling dalam (tepi jendela, kaki sidebar).
+    public static let abyss = Color(red: 0.071, green: 0.071, blue: 0.071)      // #121212
+    /// Latar panel utama / halaman.
+    public static let navy = Color(red: 0.086, green: 0.086, blue: 0.086)       // #161616
+    public static let navyDeep = Color(red: 0.106, green: 0.106, blue: 0.106)   // #1B1B1B
 
     // MARK: - Permukaan
     /// Isi kartu.
-    public static let card = Color(red: 0.055, green: 0.125, blue: 0.208)
+    public static let card = Color(red: 0.141, green: 0.141, blue: 0.141)       // #242424
     /// Permukaan terangkat (header kartu, baris terpilih).
-    public static let cardRaised = Color(red: 0.075, green: 0.169, blue: 0.267)
+    public static let cardRaised = Color(red: 0.173, green: 0.173, blue: 0.173) // #2C2C2C
     /// Isi kolom/lekukan di dalam kartu.
-    public static let well = Color(red: 0.031, green: 0.078, blue: 0.149)
+    public static let well = Color(red: 0.102, green: 0.102, blue: 0.102)       // #1A1A1A
 
     // MARK: - Garis
-    /// Garis tepi kartu.
-    public static let border = Color(red: 0.118, green: 0.239, blue: 0.376)
+    /// Garis tepi kartu: hairline netral, bukan garis berwarna.
+    public static let border = Color(red: 0.188, green: 0.188, blue: 0.188)     // #303030
     /// Garis tipis untuk pemisah baris.
-    public static let hairline = Color(red: 0.118, green: 0.239, blue: 0.376).opacity(0.55)
+    public static let hairline = Color(red: 0.165, green: 0.165, blue: 0.165)   // #2A2A2A
 
     // MARK: - Aksen
-    /// Hijau mint utama (tombol, cincin power, status aktif).
-    public static let mint = Color(red: 0.204, green: 0.882, blue: 0.706)
+    /// Aksen merek (mint dari logo) — dipakai hemat: aksi utama, pilihan,
+    /// satu angka penting. Bukan warna seluruh permukaan.
+    public static let mint = Color(red: 0.204, green: 0.882, blue: 0.706)       // #34E1B4
     public static let mintBright = Color(red: 0.310, green: 0.890, blue: 0.753)
     public static let mintDim = Color(red: 0.106, green: 0.459, blue: 0.400)
 
     // MARK: - Status
-    public static let success = Color(red: 0.204, green: 0.827, blue: 0.600)
-    public static let warning = Color(red: 0.961, green: 0.647, blue: 0.137)
-    public static let danger = Color(red: 0.949, green: 0.333, blue: 0.353)
-    public static let info = Color(red: 0.290, green: 0.549, blue: 0.965)
+    // Warna semantik, diredam agar duduk di dalam palet.
+    public static let success = Color(red: 0.298, green: 0.765, blue: 0.541)    // #4CC38A
+    public static let warning = Color(red: 0.941, green: 0.647, blue: 0.216)    // #F0A537
+    public static let danger = Color(red: 0.898, green: 0.282, blue: 0.302)     // #E5484D
+    public static let info = Color(red: 0.357, green: 0.553, blue: 0.937)       // #5B8DEF
 
     // MARK: - Teks
-    public static let textPrimary = Color(red: 0.925, green: 0.961, blue: 0.996)
-    public static let textSecondary = Color(red: 0.612, green: 0.702, blue: 0.808)
-    public static let textTertiary = Color(red: 0.400, green: 0.494, blue: 0.612)
+    // Tiga peran, semuanya dari ramp netral yang sama.
+    public static let textPrimary = Color(red: 0.929, green: 0.929, blue: 0.929)   // #EDEDED
+    public static let textSecondary = Color(red: 0.631, green: 0.631, blue: 0.651) // #A1A1A6
+    public static let textTertiary = Color(red: 0.522, green: 0.522, blue: 0.545)  // #85858B
 
-    // MARK: - Protokol (sesuai kapsul di desain)
+    // MARK: - Protokol
+    // Kapsul protokol tetap berwarna karena itu satu-satunya cara membedakan
+    // delapan jenis di tabel; semuanya diredam agar tidak bersaing dengan aksen.
     public static let protoVMess = info
-    public static let protoTrojan = Color(red: 0.937, green: 0.325, blue: 0.373)
+    public static let protoTrojan = Color(red: 0.898, green: 0.373, blue: 0.408)
     public static let protoSS = Color(red: 0.639, green: 0.365, blue: 0.937)
     public static let protoVLESS = Color(red: 0.180, green: 0.741, blue: 0.722)
     public static let protoHY2 = Color(red: 0.965, green: 0.549, blue: 0.208)
-    /// HTTP CONNECT & SOCKS5 — proxy sederhana, bukan VPN modern. Dipakai warna
-    /// netral jadi kapsulnya tidak dibaca sebagai "protokol utama" padahal
-    /// tidak ada transport terenkripsi.
+    /// HTTP CONNECT & SOCKS5 — proxy sederhana, bukan VPN modern. Warna netral
+    /// supaya kapsulnya tidak dibaca sebagai "protokol utama".
     public static let protoPlain = Color(red: 0.478, green: 0.557, blue: 0.667)
 }
 
 /// Gradien & latar global.
 public enum Backdrop {
-    /// Latar aplikasi: navy dalam + dua cahaya mint/biru di sudut.
+    /// Latar aplikasi: satu nada netral, tanpa wash warna.
+    ///
+    /// Versi lama punya dua `RadialGradient` mint/biru di sudut. Itu dekorasi
+    /// yang tidak membawa makna dan menggeser seluruh palet ke arah biru;
+    /// diganti pergeseran nada tipis di dalam satu hue netral.
     public static var gradient: some View {
-        ZStack {
-            LinearGradient(colors: [Palette.navyDeep, Palette.abyss],
-                           startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Palette.mint.opacity(0.16), .clear],
-                           center: .topLeading, startRadius: 0, endRadius: 620)
-            RadialGradient(colors: [Palette.info.opacity(0.14), .clear],
-                           center: .bottomTrailing, startRadius: 0, endRadius: 700)
-        }
+        LinearGradient(colors: [Palette.navy, Palette.abyss],
+                       startPoint: .top, endPoint: .bottom)
     }
 }
 
@@ -190,13 +196,16 @@ public enum Theme {
     }
 
     /// Judul layar: besar, tebal, putih.
-    public static var screenTitle: Font { scaled(30, weight: .bold) }
+    ///
+    /// Bobot 600, bukan 700+: hierarki datang dari UKURAN dan warna, bukan
+    /// ketebalan (panduan unslop: heading 400-600).
+    public static var screenTitle: Font { scaled(30, weight: .semibold) }
     /// Subjudul layar: warna kebiruan, ringan.
     public static var screenSubtitle: Font { scaled(14.5, weight: .medium) }
     /// Judul kartu.
     public static var cardTitle: Font { scaled(15, weight: .semibold) }
     /// Label kapsul mungil (mis. "AKTIF", "TROJAN").
-    public static var overline: Font { scaled(10.5, weight: .bold) }
+    public static var overline: Font { scaled(10.5, weight: .semibold) }
     /// Angka besar (mis. MAC address, laju unduhan).
     public static var metric: Font { scaled(26, weight: .semibold) }
     /// Label tabel.
@@ -250,7 +259,8 @@ public struct FreePNCard: ViewModifier {
                     .strokeBorder(Palette.border, lineWidth: 1)
             )
             .overlay(alignment: .top) {
-                // Cahaya tipis di tepi atas: efek "kaca" yang hinted di desain.
+                // Cahaya tipis di tepi atas: satu-satunya "kilau" yang boleh,
+                // karena menandai tepi permukaan, bukan warna.
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(Color.white.opacity(elevated ? 0.10 : 0.06),
                                   lineWidth: 1)
@@ -260,7 +270,6 @@ public struct FreePNCard: ViewModifier {
                             .frame(height: radius * 2)
                     )
             }
-            .shadow(color: Color.black.opacity(0.28), radius: 14, y: 6)
     }
 }
 
@@ -338,13 +347,14 @@ public struct PrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, horizontal)
             .padding(.vertical, 10)
             .background(
+                // Isian SOLID, bukan gradien dua hue. Kilau atas tipis tetap
+                // memberi kedalaman tanpa mengubah warna.
                 Capsule(style: .continuous)
-                    .fill(LinearGradient(colors: [Palette.mintBright, tint],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .fill(tint)
             )
             .overlay(
                 Capsule(style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
             )
             .opacity(configuration.isPressed ? 0.82 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)

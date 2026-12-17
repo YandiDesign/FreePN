@@ -26,7 +26,7 @@ struct OnboardingView: View {
         VStack(spacing: 12) {
             BrandMark(size: 72)
             Text("FreePN")
-                .font(Theme.scaled(30, weight: .bold))
+                .font(Theme.scaled(30, weight: .semibold))
                 .foregroundColor(Palette.textPrimary)
             Text("app_tagline")
                 .font(Theme.font(.callout))

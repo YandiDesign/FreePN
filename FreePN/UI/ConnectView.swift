@@ -51,7 +51,7 @@ struct ConnectView: View {
                 availableServersCard
                 logPanel
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 24)
             .padding(.vertical, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -62,7 +62,10 @@ struct ConnectView: View {
     // MARK: - Kepala halaman
 
     private var header: some View {
-        ScreenHeader(greeting, subtitle: "connect_subtitle") {
+        // Judul = nama layar, bukan sapaan. "Good evening" adalah pola
+        // greeting-headline yang tidak memberi tahu user di mana ia berada;
+        // konteksnya sudah dijelaskan subtitle.
+        ScreenHeader("nav_connect", subtitle: "connect_subtitle") {
             HStack(spacing: 10) {
                 Button {
                     Task { await state.refreshAll() }
@@ -162,7 +165,6 @@ struct ConnectView: View {
         Text(key)
             .font(Theme.overline)
             .foregroundColor(Palette.textTertiary)
-            .textCase(.uppercase)
             .padding(.horizontal, 14)
             .padding(.top, 8)
             .padding(.bottom, 4)
@@ -227,17 +229,6 @@ struct ConnectView: View {
         .onHover { inside in
             // `onHover` hanya jalan di macOS — dan ini memang app macOS.
             hoveredOverflowItem = inside ? id : (hoveredOverflowItem == id ? nil : hoveredOverflowItem)
-        }
-    }
-
-    /// Greeting penyambut sesuai jam. Desain menampilkan "Good evening", tapi
-    /// menampilkan sapaan yang benar sepanjang hari lebih wajar daripada satu
-    /// teks beku yang bisa jadi salah enam jam dalam sehari.
-    private var greeting: LocalizedStringKey {
-        switch Calendar.current.component(.hour, from: Date()) {
-        case 5..<12: return "greeting_morning"
-        case 12..<18: return "greeting_afternoon"
-        default: return "greeting_evening"
         }
     }
 

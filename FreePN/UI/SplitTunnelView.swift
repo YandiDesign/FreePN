@@ -81,7 +81,7 @@ struct SplitTunnelView: View {
             table
             footer
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, 24)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(isPresented: $showSaveProfile) { saveProfileSheet }

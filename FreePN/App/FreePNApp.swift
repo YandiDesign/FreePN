@@ -226,10 +226,9 @@ struct SidebarView: View {
         .padding(.top, Theme.trafficLightInset)
         .padding(.bottom, 14)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(
-            LinearGradient(colors: [Palette.navy.opacity(0.95), Palette.abyss.opacity(0.92)],
-                           startPoint: .top, endPoint: .bottom)
-        )
+        // Permukaan paling dalam, solid. Gradien navy->abyss lama hanya
+        // menggeser warna tanpa makna; sidebar harus tenang.
+        .background(Palette.abyss)
     }
 
     private var brandHeader: some View {
@@ -237,7 +236,7 @@ struct SidebarView: View {
             BrandMark(size: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text("FreePN")
-                    .font(Theme.scaled(19, weight: .bold))
+                    .font(Theme.scaled(18, weight: .semibold))
                     .foregroundColor(Palette.textPrimary)
                 Text("app_tagline")
                     .font(Theme.scaled(10.5))

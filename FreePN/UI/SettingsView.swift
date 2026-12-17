@@ -31,7 +31,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 24)
             .padding(.vertical, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -828,7 +828,6 @@ struct AppLicenseView: View {
                     Text("app_license_attribution_label")
                         .font(Theme.overline)
                         .foregroundColor(Palette.textTertiary)
-                        .textCase(.uppercase)
 
                     Text("app_license_attribution_text")
                         .font(Theme.font(.callout, design: .monospaced))
