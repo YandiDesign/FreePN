@@ -5,7 +5,8 @@ struct MenuBarView: View {
     var body: some View {
         Text(statusText)
         Divider()
-        Button("action_connect") { quickConnect() }.disabled(state.nodes.isEmpty)
+        Button("action_connect") { quickConnect() }
+            .disabled(state.nodes.isEmpty || state.isConnected)
         Button("action_disconnect") { state.disconnect() }
             .disabled(!state.isConnected)
         Button("ping_all_action") { Task { await state.pingAll() } }
@@ -28,7 +29,9 @@ struct MenuBarView: View {
         switch state.connection.status {
         case .connected: return NSLocalizedString("status_connected", comment: "")
         case .connecting: return NSLocalizedString("status_connecting", comment: "")
-        default: return NSLocalizedString("status_disconnected", comment: "")
+        case .disconnecting: return NSLocalizedString("status_disconnecting", comment: "")
+        case .error: return NSLocalizedString("status_error", comment: "")
+        case .disconnected: return NSLocalizedString("status_disconnected", comment: "")
         }
     }
 

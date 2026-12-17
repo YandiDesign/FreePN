@@ -59,6 +59,7 @@ extension AppState {
 
     /// Batalkan refresh yang sedang berjalan.
     public func cancelRefresh() {
+        refreshGeneration += 1
         refreshTask?.cancel()
         refreshTask = nil
         refreshProgress = nil
@@ -77,9 +78,13 @@ extension AppState {
         // Jangan tumpuk dua refresh bersamaan (mis. auto + manual).
         if isRefreshing { return }
         isRefreshing = true
+        refreshGeneration += 1
+        let generation = refreshGeneration
         let work = Task { [weak self] in guard let self else { return }; await self.performRefreshAll() }
         refreshTask = work
         await work.value
+        // Hanya pemilik generasi terakhir yang boleh membersihkan keadaan.
+        guard generation == refreshGeneration else { return }
         refreshTask = nil
         refreshProgress = nil
         isRefreshing = false
@@ -301,9 +306,12 @@ extension AppState {
         guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
         if isRefreshing { return }
         isRefreshing = true
+        refreshGeneration += 1
+        let generation = refreshGeneration
         let work = Task { [weak self] in guard let self else { return }; await self.performRefreshSource(id: id, idx: idx) }
         refreshTask = work
         await work.value
+        guard generation == refreshGeneration else { return }
         refreshTask = nil
         refreshProgress = nil
         isRefreshing = false

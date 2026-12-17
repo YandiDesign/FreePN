@@ -85,14 +85,14 @@ extension AppState {
     /// user menekan "mulai dari feed ini", dan jawaban yang ia terima bukan
     /// baris berstatus "Menunggu" yang harus ditekan lagi.
     @discardableResult
-    public func addSource(name: String, url: String) -> VPNSubscriptionSource? {
+    public func addSource(name: String, url: String, isStarred: Bool = false) -> VPNSubscriptionSource? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedURL.isEmpty, !hasSource(url: trimmedURL) else { return nil }
         let made = VPNSubscriptionSource(
             id: UUID().uuidString,
             name: trimmedName.isEmpty ? trimmedURL : trimmedName,
-            url: trimmedURL, isCustom: true)
+            url: trimmedURL, isStarred: isStarred, isCustom: true)
         sources.append(made)
         persist(onlySources: true)
         return made

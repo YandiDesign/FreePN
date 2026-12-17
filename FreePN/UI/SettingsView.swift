@@ -35,6 +35,12 @@ struct SettingsView: View {
             .padding(.vertical, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            // Toggle harus mencerminkan keadaan SISTEM, bukan nilai tersimpan:
+            // login item juga bisa dimatikan dari System Settings, dan
+            // menampilkan "menyala" padahal sudah mati hanya membingungkan.
+            state.settings.launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
     }
 
     /// Dua kolom yang menumpuk jadi satu saat jendela sempit.
@@ -161,20 +167,17 @@ struct SettingsView: View {
             // kehilangan daftar servernya, dan host yang sedang dipakai tampil di
             // log ping — jadi "semua mati" bisa dibuktikan atau disangkal.
             SettingRow("ping_target", detail: "ping_target_note") {
-                Picker("ping_target", selection: Binding(
-                    get: { state.settings.pingTarget },
-                    set: { v in
-                        state.settings.pingTarget = v
-                        state.persist(onlySettings: true)
-                    }
-                )) {
-                    ForEach(PingTarget.allCases) { t in
-                        Text(verbatim: t.label).tag(t)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .tint(Palette.mint)
+                // DropdownMenu, bukan Picker(.menu): pada macOS 13 popup sistem
+                // menggambar kotak abu terang di tengah kartu gelap (D53).
+                DropdownMenu(
+                    options: PingTarget.allCases,
+                    label: { Text(verbatim: $0.label) },
+                    selection: Binding(
+                        get: { state.settings.pingTarget },
+                        set: { v in
+                            state.settings.pingTarget = v
+                            state.persist(onlySettings: true)
+                        }))
             }
             if state.settings.pingTarget == .custom {
                 Hairline()
@@ -250,9 +253,20 @@ struct SettingsView: View {
                         do {
                             if v { try SMAppService.mainApp.register() }
                             else { try SMAppService.mainApp.unregister() }
-                        } catch { }
+                            loginItemError = nil
+                        } catch {
+                            // Jangan ditelan: gagal mendaftar login item
+                            // (mis. build tidak ditandatangani) harus terlihat.
+                            loginItemError = error.localizedDescription
+                        }
                         state.persist(onlySettings: true)
                     }))
+            }
+            if let loginItemError {
+                Text(verbatim: loginItemError)
+                    .font(Theme.font(.caption))
+                    .foregroundColor(Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -689,6 +703,8 @@ struct SettingsView: View {
     @State private var pendingImport: ConfigArchive?
     @State private var configMessage = ""
     @State private var configMessageIsError = false
+    /// Kegagalan mendaftar/mencabut login item, ditampilkan di baris itu.
+    @State private var loginItemError: String?
 
     private func resetData() {
         // Cakupan yang dijanjikan dialog konfirmasi: server, hasil ping,

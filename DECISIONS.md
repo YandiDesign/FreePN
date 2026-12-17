@@ -5825,7 +5825,7 @@ Ini pemecahan BERKAS, bukan restrukturisasi kepemilikan state: memecah AppState
 menjadi beberapa store terpisah akan mengubah hampir setiap view dan itu
 pekerjaan tersendiri, bukan perbaikan yang bisa diverifikasi di putaran ini.
 
-**Verifikasi.** Build + seluruh 584 test lulus.
+**Verifikasi.** Build dan seluruh test suite lulus (angka final ada di README).
 
 ## D105 — GeoIP IPv6: tabel negara per /32, bukan kota penuh
 
@@ -5857,3 +5857,32 @@ bundle bukan pilihan.
 
 **Batas yang disadari.** Di blok multinasional, satu alamat bisa berada di
 negara minoritas. Ini aproksimasi yang didokumentasikan, bukan klaim presisi.
+
+## D106 — Sisa temuan kecil: race batal refresh, jalur tambah sumber, log ping
+
+**Keputusan dan alasan.**
+
+1. **Race pembatalan refresh.** `cancelRefresh()` mematikan `isRefreshing`
+   seketika, tapi task lama masih bisa selesai sesudahnya dan menimpa keadaan
+   task baru. Sekarang ada `refreshGeneration`: hanya pemilik generasi terakhir
+   yang boleh membersihkan `refreshTask`/`isRefreshing`.
+2. **`sources.json` kosong.** `loadPersistedState` dulu mengabaikan hasil disk
+   yang kosong (`if !src.isEmpty`). Hari ini tidak berakibat karena daftar
+   bawaan memang kosong (D92), tapi itu jebakan bila daftar bawaan dikembalikan:
+   user yang menghapus semua sumbernya akan melihat semuanya hidup lagi.
+3. **Satu jalur tambah sumber.** Sheet Tambah dan chip di layar kosong sekarang
+   sama-sama lewat `addSource(name:url:isStarred:)`, dan sumber yang baru
+   ditambahkan langsung diunduh (bukan baris "Menunggu" yang harus ditekan lagi).
+4. **Tombol Tambah grup manual** nonaktif saat nama kosong.
+5. **Log ping jujur.** Hasil probe UDP (`aliveUpperBound`) dulu ditulis
+   `.ok(0)` sehingga log berbunyi "0 ms". Sekarang angkanya batas atas dan
+   ditandai `approximate` -> "≤ N ms (batas atas)".
+6. **Menu bar**: status error/putus tampil apa adanya, dan tombol Connect mati
+   saat sudah tersambung (dulu ia memulai koneksi baru).
+7. **Konsistensi desain**: picker target ping diganti `DropdownMenu` (D53).
+8. **Launch at login**: toggle disinkronkan dengan `SMAppService.mainApp.status`
+   saat layar dibuka, dan kegagalan register TIDAK lagi ditelan diam-diam.
+9. **`HelperInstaller.runPrivileged`** membaca kedua pipe sebelum menunggu
+   proses selesai (kelas deadlock D61).
+
+**Verifikasi.** 600 test lulus (3 baru), localization EN == ID, build sukses.

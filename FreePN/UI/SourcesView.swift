@@ -227,6 +227,7 @@ struct SourcesView: View {
                     showNewGroup = false
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(20)
@@ -672,11 +673,14 @@ struct AddSourceView: View {
                             duplicateMessage = L10n.string("source_already_added")
                             return
                         }
-                        state.sources.append(
-                            VPNSubscriptionSource(name: name.isEmpty ? url : name,
-                                                  url: url,
-                                                  isStarred: isStared,
-                                                  isCustom: true))
+                        // Satu jalur dengan tawaran chip di layar kosong:
+                        // addSource() memvalidasi URL kosong/duplikat dan
+                        // menyimpan sumbernya, lalu langsung diunduh supaya
+                        // user tidak berakhir dengan baris "Menunggu" yang
+                        // harus ia tekan sekali lagi.
+                        if let made = state.addSource(name: name, url: url, isStarred: isStared) {
+                            Task { await state.refreshSource(id: made.id) }
+                        }
                     }
                     state.persist(onlySources: true); dismiss()
                 }

@@ -548,3 +548,5 @@
 "favorite_selected" = "Favorite";
 "copy_links" = "Copy links";
 "action_clear_selection" = "Clear selection";
+
+"ping_log_ok_upper" = "≤ %d ms (upper bound)";

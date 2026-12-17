@@ -133,22 +133,59 @@ public enum HelperInstaller {
             do { try p.run() } catch {
                 cont.resume(throwing: InstallError.failed(error.localizedDescription)); return
             }
+            // Semua penantian terjadi di queue latar: dialog password bisa
+            // terbuka lama dan pemanggilnya (MainActor) tidak boleh beku.
             DispatchQueue.global().async {
+                // BACA pipe SEMENTARA proses berjalan, lalu tunggu exit.
+                // Versi lama `waitUntilExit()` dulu baru membaca: kalau
+                // osascript menulis melebihi buffer pipe (~64 KB), anak
+                // tertahan di write() dan waitUntilExit tidak pernah kembali
+                // (pola deadlock yang sama dengan D61).
+                let box = PipeOutput()
+                let readers = DispatchGroup()
+                for (pipe, isErr) in [(outPipe, false), (errPipe, true)] {
+                    readers.enter()
+                    DispatchQueue.global().async {
+                        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                        box.store(data, isErr: isErr)
+                        readers.leave()
+                    }
+                }
                 p.waitUntilExit()
-                let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                readers.wait()
+                let (outData, errData) = box.values
+                let out = String(data: outData, encoding: .utf8) ?? ""
+                let err = String(data: errData, encoding: .utf8) ?? ""
+                let status = p.terminationStatus
                 Task { @MainActor in
-                    if p.terminationStatus == 0 {
+                    if status == 0 {
                         cont.resume(returning: out.trimmingCharacters(in: .whitespacesAndNewlines))
                     } else if err.contains("-128") || err.localizedCaseInsensitiveContains("cancel") {
                         cont.resume(throwing: InstallError.userCancelled)
                     } else {
                         let msg = [err, out].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                             .filter { !$0.isEmpty }.joined(separator: "\n")
-                        cont.resume(throwing: InstallError.failed(msg.isEmpty ? "osascript exit \(p.terminationStatus)" : msg))
+                        cont.resume(throwing: InstallError.failed(msg.isEmpty ? "osascript exit \(status)" : msg))
                     }
                 }
             }
         }
+    }
+}
+
+/// Hasil dua pembaca pipe yang berjalan bersamaan (lihat `runPrivileged`).
+private final class PipeOutput {
+    private let lock = NSLock()
+    private var out = Data()
+    private var err = Data()
+
+    func store(_ data: Data, isErr: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        if isErr { err = data } else { out = data }
+    }
+
+    var values: (Data, Data) {
+        lock.lock(); defer { lock.unlock() }
+        return (out, err)
     }
 }

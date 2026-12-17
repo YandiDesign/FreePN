@@ -276,7 +276,10 @@ public final class AppState: ObservableObject {
             defer { self.isHydrating = false }
 
             self.nodes = n
-            if !src.isEmpty { self.sources = src }
+            // Selalu pasang hasil disk, termasuk daftar KOSONG: user yang
+            // menghapus semua sumbernya harus tetap melihat nol sumber setelah
+            // restart. (Nilai awal `sources` adalah `defaultSources` = [].)
+            self.sources = src
             self.favorites = Set(fav)
             self.settings = cfg
             self.ping = Self.prunedPing(sping)
@@ -630,6 +633,12 @@ public final class AppState: ObservableObject {
     /// pernah membatalkan task-nya. Satu-satunya jalan keluar user adalah
     /// menutup app.
     var refreshTask: Task<Void, Never>?
+
+    /// Nomor urut refresh. `cancelRefresh()` mematikan `isRefreshing` seketika,
+    /// dan task lama masih bisa selesai SESUDAHNYA. Tanpa nomor urut,
+    /// penyelesaian task lama menimpa keadaan task baru (mis. user membatalkan
+    /// lalu langsung menekan Segarkan).
+    var refreshGeneration = 0
 
     /// Progres unduhan yang tampil di layar: "3/15" per sumber.
     ///

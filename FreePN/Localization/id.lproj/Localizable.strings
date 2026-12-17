@@ -548,3 +548,5 @@
 "favorite_selected" = "Favoritkan";
 "copy_links" = "Salin link";
 "action_clear_selection" = "Batal pilih";
+
+"ping_log_ok_upper" = "≤ %d ms (batas atas)";

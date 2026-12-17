@@ -45,6 +45,8 @@ public struct PingLogEntry: Identifiable {
     public var targetHost: String?
     /// Latensi hasil uji, kalau sukses.
     public var ms: Int?
+    /// `ms` adalah BATAS ATAS, bukan RTT terukur (probe UDP di mode ping cepat).
+    public var approximate: Bool
     /// Verdict apa adanya — `nil` untuk baris `.session`.
     public var verdict: ProbeVerdict?
 
@@ -64,7 +66,9 @@ public struct PingLogEntry: Identifiable {
         case .session:
             return nodeName
         case .fast, .internet:
-            if ok, let ms = ms { return L10n.formatted("ping_log_ok", ms) }
+            if ok, let ms = ms {
+                return L10n.formatted(approximate ? "ping_log_ok_upper" : "ping_log_ok", ms)
+            }
             if skipped { return L10n.string("ping_log_skipped") }
             return failure.map { L10n.string("ping_log_failed_\($0.rawValue)") }
                 ?? L10n.string("ping_log_failed_unknown")
@@ -73,7 +77,7 @@ public struct PingLogEntry: Identifiable {
 
     public init(at: Date = Date(), kind: Kind, nodeID: String = "", nodeName: String = "",
                 proto: String = "", host: String = "", targetHost: String? = nil,
-                ms: Int? = nil, verdict: ProbeVerdict? = nil) {
+                ms: Int? = nil, verdict: ProbeVerdict? = nil, approximate: Bool = false) {
         self.at = at
         self.kind = kind
         self.nodeID = nodeID
@@ -83,6 +87,7 @@ public struct PingLogEntry: Identifiable {
         self.targetHost = targetHost
         self.ms = ms
         self.verdict = verdict
+        self.approximate = approximate
     }
 }
 

@@ -69,12 +69,17 @@ extension AppState {
         // Ping cepat punya bentuk verdict-nya sendiri; diterjemahkan ke yang
         // sama supaya log punya satu format, bukan dua.
         let v: ProbeVerdict
+        var approximate = false
         switch outcome {
         case .replied(let ms):       v = .ok(ms)
-        case .aliveUpperBound:       v = .ok(0)
+        case .aliveUpperBound(let ms):
+            // Angka ini BATAS ATAS deadline UDP, bukan RTT. Menulisnya
+            // sebagai angka polos (dulu `.ok(0)`) membuat log berkata
+            // "0 ms" untuk node yang justru belum terbukti apa-apa.
+            v = .ok(ms); approximate = true
         case .dead:                  v = .failed(.unreachable)
         }
-        logPingVerdict(v, for: id, kind: .fast)
+        logPingVerdict(v, for: id, kind: .fast, approximate: approximate)
     }
 
     /// Tulis satu baris log untuk sebuah node, dan perbarui penghitung putaran.
@@ -85,7 +90,7 @@ extension AppState {
     /// hanyalah jumlahnya di ringkasan, karena itu yang menjawab "kenapa
     /// tidak semua ikut diuji".
     func logPingVerdict(_ verdict: ProbeVerdict, for id: String,
-                                kind: PingLogEntry.Kind) {
+                                kind: PingLogEntry.Kind, approximate: Bool = false) {
         if case .skipped = verdict {
             currentRunSkipped += 1
             return
@@ -101,7 +106,7 @@ extension AppState {
             nodeName: n?.name ?? id,
             proto: n?.proto.rawValue ?? "", host: n?.host ?? "",
             targetHost: currentPingTargetHost,
-            ms: ms, verdict: verdict)
+            ms: ms, verdict: verdict, approximate: approximate)
         logPing(entry)
         if entry.ok {
             currentRunAlive += 1

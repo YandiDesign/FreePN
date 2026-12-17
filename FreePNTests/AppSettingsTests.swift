@@ -750,3 +750,41 @@ final class SplitProfileTests: XCTestCase {
         XCTAssertEqual(back.config.inclusiveApps, ["/X.app"])
     }
 }
+
+/// `addSource` satu jalur untuk sheet Tambah dan chip tawaran: menyimpan
+/// bintang, menolak duplikat (termasuk beda garis miring akhir).
+final class SourceAddTests: XCTestCase {
+    @MainActor
+    func testAddSourceStoresStarAndRejectsDuplicate() async {
+        isolateStorage()
+        let state = AppState()
+        await state.waitForHydration()
+        let made = state.addSource(name: "  A  ", url: "https://a.example/x", isStarred: true)
+        XCTAssertEqual(made?.name, "A", "nama dipangkas; URL dipakai kalau nama kosong")
+        XCTAssertEqual(state.sources.count, 1)
+        XCTAssertTrue(state.sources.first?.isStarred == true)
+
+        XCTAssertNil(state.addSource(name: "B", url: "https://a.example/x/"),
+                     "URL sama (beda garis miring akhir) harus ditolak")
+        XCTAssertEqual(state.sources.count, 1)
+        XCTAssertNil(state.addSource(name: "Kosong", url: "   "))
+    }
+}
+
+/// Baris log ping tidak boleh menampilkan batas atas seolah RTT terukur.
+final class PingLogSummaryTests: XCTestCase {
+    func testUpperBoundIsLabelledDifferentlyFromMeasured() {
+        let measured = PingLogEntry(kind: .fast, ms: 1500, verdict: .ok(1500))
+        let upper = PingLogEntry(kind: .fast, ms: 1500, verdict: .ok(1500), approximate: true)
+        XCTAssertNotEqual(measured.summary, upper.summary,
+                          "batas atas harus terbaca beda dari RTT terukur")
+        XCTAssertTrue(upper.summary.contains("1500"))
+        XCTAssertTrue(measured.summary.contains("1500"))
+    }
+
+    func testDeadEntryUsesFailureText() {
+        let dead = PingLogEntry(kind: .internet, verdict: .failed(.timeout))
+        XCTAssertFalse(dead.summary.isEmpty)
+        XCTAssertFalse(dead.ok)
+    }
+}
