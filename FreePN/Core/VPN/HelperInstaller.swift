@@ -13,7 +13,18 @@ public enum HelperInstaller {
     public static let machService = "com.freepn.helper.xpc"
     public static let destDir = "/Library/PrivilegedHelperTools"
     public static let daemonPlist = "/Library/LaunchDaemons/com.freepn.helper.plist"
-    public static let stagingPath = "/tmp/freepn-install-helper.sh"
+    /// Skrip staging ditulis di temp MILIK USER (`/var/folders/...`, mode 700
+    /// per-user), BUKAN `/tmp`.
+    ///
+    /// Kenapa: skrip ini dijalankan sebagai ROOT lewat dialog password. Di
+    /// `/tmp` (world-writable) proses lokal lain bisa menggantinya di antara
+    /// "ditulis app" dan "dijalankan root" — TOCTOU yang berujung eksekusi
+    /// kode sembarang sebagai root. Di temp milik user, hanya user sendiri
+    /// yang bisa menyentuhnya.
+    public static var stagingPath: String {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("freepn-install-helper.sh").path
+    }
 
     public enum InstallError: LocalizedError {
         case missingBundleFiles(String)
@@ -77,9 +88,9 @@ public enum HelperInstaller {
         \t<key>KeepAlive</key>
         \t<false/>
         \t<key>StandardOutPath</key>
-        \t<string>/tmp/freepn-helper.out.log</string>
+        \t<string>/var/log/freepn-helper.out.log</string>
         \t<key>StandardErrorPath</key>
-        \t<string>/tmp/freepn-helper.err.log</string>
+        \t<string>/var/log/freepn-helper.err.log</string>
         </dict>
         </plist>
         PLIST_EOF
@@ -104,7 +115,9 @@ public enum HelperInstaller {
         }
         try installScript(helperSrc: h, coreSrc: c)
             .write(toFile: stagingPath, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stagingPath)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stagingPath)
+        // Jangan biarkan skrip root tertinggal di disk setelah dipakai.
+        defer { try? FileManager.default.removeItem(atPath: stagingPath) }
         return try await runPrivileged(command: "sh \(shQuote(stagingPath))")
     }
 

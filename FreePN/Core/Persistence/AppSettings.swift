@@ -36,6 +36,10 @@ public struct AppSettings: Codable {
     public var showNodePort: Bool
     public var randomMACOnConnect: Bool
     public var restoreMACOnDisconnect: Bool
+    /// Interface yang dipakai opsi MAC otomatis (acak saat connect / pulihkan
+    /// saat putus). Kosong = tidak ada target, opsi otomatis tidak melakukan
+    /// apa pun. Diisi dari layar MAC Address saat user memilih interface.
+    public var macAutoInterface: String
     /// Mesin split: false = daemon TUN (ad-hoc OK), true = System Extension
     /// Transparent Proxy untuk VPN per-app (butuh Personal Team signing).
     /// Skala UI persen (100…150, langkah 10).
@@ -60,10 +64,11 @@ public struct AppSettings: Codable {
 
     public init(language: AppLanguage = .system, launchAtLogin: Bool = false,
                 autoRefreshHours: Int = 6,
-                autoReconnect: Bool = true, showPublicIP: Bool = false,
+                autoReconnect: Bool = true, showPublicIP: Bool = true,
                 autoSortAfterPing: Bool = true, hideDeadNodes: Bool = false,
                 showNodePort: Bool = true,
                 randomMACOnConnect: Bool = false, restoreMACOnDisconnect: Bool = true,
+                macAutoInterface: String = "",
                 uiScalePercent: Int = AppUIScale.default,
                 adaptiveConcurrency: Bool = true, cpuSharePercent: Int = 50,
                 fastPing: Bool = false,
@@ -74,6 +79,7 @@ public struct AppSettings: Codable {
         self.autoSortAfterPing = autoSortAfterPing; self.hideDeadNodes = hideDeadNodes
         self.showNodePort = showNodePort
         self.randomMACOnConnect = randomMACOnConnect; self.restoreMACOnDisconnect = restoreMACOnDisconnect
+        self.macAutoInterface = macAutoInterface
         self.uiScalePercent = uiScalePercent
         self.adaptiveConcurrency = adaptiveConcurrency; self.cpuSharePercent = cpuSharePercent
         self.fastPing = fastPing
@@ -87,7 +93,7 @@ public struct AppSettings: Codable {
         case language, launchAtLogin, autoRefreshHours
         case autoReconnect, showPublicIP, autoSortAfterPing, hideDeadNodes
         case showNodePort
-        case randomMACOnConnect, restoreMACOnDisconnect
+        case randomMACOnConnect, restoreMACOnDisconnect, macAutoInterface
         case uiScalePercent, adaptiveConcurrency, cpuSharePercent
         case fastPing
         case pingTarget, pingTargetCustomURL
@@ -106,7 +112,11 @@ public struct AppSettings: Codable {
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         autoRefreshHours = try c.decodeIfPresent(Int.self, forKey: .autoRefreshHours) ?? 6
         autoReconnect = try c.decodeIfPresent(Bool.self, forKey: .autoReconnect) ?? true
-        showPublicIP = try c.decodeIfPresent(Bool.self, forKey: .showPublicIP) ?? false
+        // Default `true` = perilaku yang sudah ada (IP keluar selalu tampil
+        // setelah connect). Toggle ini mengatur TAMPILAN; verifikasi IP lewat
+        // tunnel tetap berjalan karena itu bagian dari pengecekan status yang
+        // jujur (node mati vs TUN bocor).
+        showPublicIP = try c.decodeIfPresent(Bool.self, forKey: .showPublicIP) ?? true
         autoSortAfterPing = try c.decodeIfPresent(Bool.self, forKey: .autoSortAfterPing) ?? true
         hideDeadNodes = try c.decodeIfPresent(Bool.self, forKey: .hideDeadNodes) ?? false
         // File lama tidak punya key ini -> tetap default (port tampil), bukan
@@ -115,6 +125,8 @@ public struct AppSettings: Codable {
         showNodePort = try c.decodeIfPresent(Bool.self, forKey: .showNodePort) ?? true
         randomMACOnConnect = try c.decodeIfPresent(Bool.self, forKey: .randomMACOnConnect) ?? false
         restoreMACOnDisconnect = try c.decodeIfPresent(Bool.self, forKey: .restoreMACOnDisconnect) ?? true
+        // File lama tidak punya key ini -> string kosong = tidak ada target.
+        macAutoInterface = try c.decodeIfPresent(String.self, forKey: .macAutoInterface) ?? ""
         // File lama tidak punya key ini -> tetap default, bukan gagal load.
         // `try?` supaya nilai aneh dari versi lain tidak merombak settings.
         let raw = ((try? c.decode(Int.self, forKey: .uiScalePercent)) ?? nil) ?? AppUIScale.default

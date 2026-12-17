@@ -16,6 +16,13 @@ struct ConnectView: View {
     @State private var logUpdated = Date()
     @State private var logTimer: Timer? = nil
     @State private var logNotice = ""
+    /// Nomor urut refresh log terakhir.
+    ///
+    /// Snapshot dibaca di luar main actor dan bisa selesai tidak berurutan:
+    /// timer 5 detik dan tombol "Segarkan" bisa berjalan bersamaan, dan hasil
+    /// pembacaan yang lebih lama bisa mendarat SETELAH yang lebih baru lalu
+    /// menimpanya. Dengan nomor urut, hasil basi dibuang.
+    @State private var logSeq = 0
     /// D83: status buka-tutup menu. dulu pakai `Menu` bawaan macOS.
     @State private var showOverflow = false
     /// Baris yang sedang di-hover, supaya panel punya sorotan seperti menu
@@ -328,7 +335,8 @@ struct ConnectView: View {
             // Kartu trafik observe `ConnectionManager` sendiri (lihat
             // `TrafficCard`) supaya angka tiap 2 detik tidak menggambar ulang
             // peta/tabel/log di atasnya.
-            TrafficCard(connection: state.connection, mixedPort: state.connection.mixedPort)
+            TrafficCard(connection: state.connection, mixedPort: state.connection.mixedPort,
+                        showExitIP: state.settings.showPublicIP)
                 .frame(maxWidth: .infinity)
             sourcesCard.frame(maxWidth: .infinity)
         }
@@ -474,7 +482,7 @@ struct ConnectView: View {
             // server, jadi tempatnya seingat itu, bukan tersembunyi di kartu
             // Trafik. `lastExitIP` diisi otomatis Core selepas connect
             // (ConnectionManager.setConnected), jadi tidak perlu fetch manual.
-            if connected, let ip = state.connection.lastExitIP, !ip.isEmpty {
+            if connected, state.settings.showPublicIP, let ip = state.connection.lastExitIP, !ip.isEmpty {
                 HStack(spacing: 5) {
                     Image(systemName: "network")
                         .font(.system(size: 9 * Theme.uiScale))
@@ -705,6 +713,12 @@ struct ConnectView: View {
                 Label(state.favorites.contains(n.id) ? "action_unfavorite" : "action_favorite",
                       systemImage: state.favorites.contains(n.id) ? "star.slash" : "star")
             }
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(ShareLinkEncoder.link(for: n), forType: .string)
+            } label: {
+                Label("action_copy_link", systemImage: "doc.on.doc")
+            }
             if state.favorites.contains(n.id) {
                 Button { selection = "servers" } label: {
                     Label("action_see_all_servers", systemImage: "server.rack")
@@ -933,13 +947,17 @@ struct ConnectView: View {
     /// I/O itu (sampai ratusan ms saat helper sedang ramai menulis).
     private func reloadLog() {
         let header = logHeader()
-        let current = logText
+        logSeq += 1
+        let seq = logSeq
         Task {
             let fresh = await Task.detached(priority: .utility) {
                 ConnectionLog.snapshot(header: header)
             }.value
-            guard fresh != current else { return }
             await MainActor.run {
+                // Hasil dari refresh yang lebih lama tidak boleh menimpa
+                // yang lebih baru.
+                guard seq == logSeq else { return }
+                guard fresh != logText else { return }
                 logUpdated = Date()
                 logText = fresh
                 logLines = fresh.components(separatedBy: .newlines)
@@ -1116,6 +1134,9 @@ struct TrafficCard: View {
     @ObservedObject var connection: ConnectionManager
     /// Port mixed inbound — dipakai saat user menekan "Periksa" manual.
     let mixedPort: Int
+    /// Tampilkan baris IP keluar? Mengikuti setelan "Tampilkan IP publik";
+    /// pengecekan otomatis lewat tunnel tetap berjalan apa pun nilainya.
+    var showExitIP: Bool = true
 
     @State private var exitIP: String? = nil
     @State private var checkingIP = false
@@ -1203,8 +1224,10 @@ struct TrafficCard: View {
                 .frame(height: 42)
                 .opacity(connection.downHistory.isEmpty && connection.upHistory.isEmpty ? 0 : 1)
 
-            Hairline()
-            exitIPRow
+            if showExitIP {
+                Hairline()
+                exitIPRow
+            }
         }
         .padding(14)
         .freepnCard()

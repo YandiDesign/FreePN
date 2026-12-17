@@ -76,12 +76,20 @@ public enum Validators {
     /// App menulis di temp milik USER (/var/folders/...), helper jalan sebagai ROOT
     /// dengan temp berbeda — jadi validasi tidak boleh memakai temporaryDirectory
     /// milik proses helper, melainkan prefix yang mencakup semua user temp macOS.
+    ///
+    /// Prefix diperiksa pada path SETELAH symlink diselesaikan. Tanpa itu,
+    /// symlink di /var/folders (yang bisa dibuat pemiliknya) menunjuk ke file
+    /// mana pun, dan helper root akan membaca/menjalankan config dari lokasi
+    /// yang tidak pernah lolos whitelist. `/private/var/...` ikut diterima
+    /// karena di macOS `/var` dan `/tmp` sendiri adalah symlink.
     public static func isAllowedConfigPath(_ path: String) -> Bool {
         if path.contains(";") || path.contains("\n") || path.contains("..") { return false }
         guard path.hasSuffix(".json") else { return false }
-        if path.hasPrefix("/tmp/") || path.hasPrefix("/private/tmp/") { return true }
-        if path.hasPrefix("/var/folders/") { return true }
-        if path.contains("Application Support/FreePN") { return true }
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        if resolved.contains(";") || resolved.contains("\n") || resolved.contains("..") { return false }
+        if resolved.hasPrefix("/tmp/") || resolved.hasPrefix("/private/tmp/") { return true }
+        if resolved.hasPrefix("/var/folders/") || resolved.hasPrefix("/private/var/folders/") { return true }
+        if resolved.contains("Application Support/FreePN") { return true }
         return false
     }
 }

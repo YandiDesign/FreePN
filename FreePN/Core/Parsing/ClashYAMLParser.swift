@@ -85,7 +85,11 @@ public enum ClashYAMLParser {
                 guard let uuid = str(e["uuid"]), !uuid.isEmpty else { malformed += 1; continue }
                 let t = transportInfo(e)
                 let r = e["reality-opts"] as? [String: Any] ?? [:]
-                let tls = TLSOptions(enabled: (e["tls"] as? Bool) ?? false,
+                // REALITY mengimplikasikan TLS. Sebagian feed menulis
+                // `reality-opts:` tanpa `tls: true`, dan tanpa baris ini node
+                // seperti itu kehilangan REALITY-nya (`isReality` mensyaratkan
+                // `enabled`) lalu gagal connect sebagai VLESS polos.
+                let tls = TLSOptions(enabled: (e["tls"] as? Bool) ?? !r.isEmpty,
                                      sni: str(e["servername"]) ?? str(e["sni"]),
                                      allowInsecure: (e["skip-cert-verify"] as? Bool) ?? false,
                                      realityPublicKey: str(r["public-key"]),
@@ -360,24 +364,33 @@ public enum ClashYAMLParser {
     }
 
     /// Ambil `key: value` pada tanda `:` pertama di luar kurung/kutip.
+    ///
+    /// Satu lintasan indeks, bukan `enumerated()` + `index(offsetBy:)`.
+    /// Versi lama menghitung offset dari awal string untuk SETIAP karakter
+    /// (O(n) per karakter = O(n²) per baris); pada baris JSON-in-YAML yang
+    /// panjang (password base64 ratusan karakter) itu terasa saat parsing
+    /// feed puluhan ribu node (D48).
     private static func splitKeyValue(_ s: String) -> (key: String?, value: String?) {
         var depth = 0
         var quote: Character?
-        for (i, ch) in s.enumerated() {
+        var i = s.startIndex
+        while i < s.endIndex {
+            let ch = s[i]
             if let q = quote {
                 if ch == q { quote = nil }
-                continue
+            } else {
+                switch ch {
+                case "\"", "'": quote = ch
+                case "{", "[": depth += 1
+                case "}", "]": depth -= 1
+                case ":" where depth == 0:
+                    let k = fastTrim(String(s[s.startIndex..<i]))
+                    let v = fastTrim(String(s[s.index(after: i)...]))
+                    return (k.isEmpty ? nil : k, v)
+                default: break
+                }
             }
-            switch ch {
-            case "\"", "'": quote = ch
-            case "{", "[": depth += 1
-            case "}", "]": depth -= 1
-            case ":" where depth == 0:
-                let k = fastTrim(String(s[s.startIndex..<s.index(s.startIndex, offsetBy: i)]))
-                let v = fastTrim(String(s[s.index(s.startIndex, offsetBy: i + 1)...]))
-                return (k.isEmpty ? nil : k, v)
-            default: break
-            }
+            i = s.index(after: i)
         }
         return (nil, nil)
     }

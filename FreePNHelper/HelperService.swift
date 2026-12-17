@@ -9,6 +9,12 @@ final class HelperService: NSObject, FreePNHelperProtocol {
 
     private let runner = CoreRunner()
     private let spoofer = MacSpoofer()
+    /// MAC asli yang dicatat sebelum perubahan pertama (root-owned).
+    private let macOriginals = MACOriginals()
+    /// Satu operasi MAC pada satu waktu. HelperService adalah singleton yang
+    /// melayani beberapa koneksi XPC sekaligus; tanpa lock, dua `ifconfig`
+    /// bersamaan bisa saling menimpa dan `lastError` jadi milik panggilan lain.
+    private let macLock = NSLock()
 
     func version(reply: @escaping (String) -> Void) {
         HelperLog.log("version()")
@@ -76,23 +82,37 @@ final class HelperService: NSObject, FreePNHelperProtocol {
 
     func setMAC(interface iface: String, mac: String, reply: @escaping (Bool, String) -> Void) {
         HelperLog.log("setMAC(\(iface))")
+        macLock.lock(); defer { macLock.unlock() }
         guard Validators.isValidInterface(iface), Validators.isValidMACFormat(mac) else {
             reply(false, "invalid input"); return
         }
+        // Catat alamat SEKARANG sebagai "asli" SEBELUM diubah. Hanya
+        // tersimpan sekali per interface (lihat `MACOriginals.remember`),
+        // jadi restore selalu kembali ke alamat sebelum spoof pertama.
+        if let cur = spoofer.current(of: iface) { macOriginals.remember(iface: iface, mac: cur) }
         let ok = spoofer.set(iface: iface, mac: mac.lowercased())
         HelperLog.log("setMAC: ok=\(ok) err=\(spoofer.lastError)")
         reply(ok, ok ? "ok" : spoofer.lastError)
     }
 
     func restoreMAC(interface iface: String, reply: @escaping (Bool, String) -> Void) {
+        HelperLog.log("restoreMAC(\(iface))")
+        macLock.lock(); defer { macLock.unlock() }
         guard Validators.isValidInterface(iface) else { reply(false, "invalid input"); return }
-        // Restore = baca hardware? Pada praktiknya butuh MAC asli tersimpan;
-        // di sini verifikasi ulang current setelah upaya restore via sistem.
-        // Untuk keamanan, tolak bila tidak ada data asli (jangan tebak).
-        reply(false, "restore requires original MAC")
+        // Jangan menebak: kalau tidak ada catatan asli, lebih baik gagal
+        // dengan sebab jelas daripada menulis alamat karangan sebagai root.
+        guard let original = macOriginals.original(for: iface) else {
+            reply(false, "no_original"); return
+        }
+        let ok = spoofer.set(iface: iface, mac: original)
+        HelperLog.log("restoreMAC: ok=\(ok) err=\(spoofer.lastError)")
+        // Pesan sukses berisi alamat yang dipulihkan, supaya app bisa
+        // mencatatnya di riwayat tanpa menebak.
+        reply(ok, ok ? original : spoofer.lastError)
     }
 
     func currentMAC(interface iface: String, reply: @escaping (String) -> Void) {
+        macLock.lock(); defer { macLock.unlock() }
         reply(spoofer.current(of: iface) ?? "")
     }
 

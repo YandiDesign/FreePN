@@ -27,6 +27,11 @@ enum ClientTrust {
         // Build lokal tanpa sertifikat Developer ID tidak punya anchor yang
         // bisa dicocokkan. Ini SADARI tidak aman dan hanya ada di Debug;
         // build Release memakai jalur verifikasi penuh.
+        //
+        // Karena itu `scripts/install-helper.sh` dan installer di app
+        // MENOLAK memasang helper Debug sebagai root: bypass ini hanya boleh
+        // hidup selama pengembangan, bukan di mesin user.
+        HelperLog.log("WARN: helper DEBUG mempercayai semua klien XPC")
         return true
         #else
         var code: SecCode?

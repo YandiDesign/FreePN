@@ -175,6 +175,23 @@ public final class AppState: ObservableObject {
     private let settingsStore = JSONStore<AppSettings>(filename: "settings.json")
     private let splitStore = JSONStore<SplitTunnelConfig>(filename: "split.json")
     private let macHistoryStore = JSONStore<[MACHistoryEntry]>(filename: "mac_history.json")
+    /// Hasil ping terakhir. Dulu tidak disimpan sama sekali: setiap restart app
+    /// kembali ke "belum teruji" dan satu putaran Ping All yang bisa memakan
+    /// menit harus diulang dari nol. `PingResult` sudah punya decoder toleran
+    /// untuk file ini sejak lama — store-nya saja yang hilang.
+    private let pingStore = JSONStore<[String: PingResult]>(filename: "ping.json")
+
+    /// Umur maksimum satu verdict ping yang masih ditampilkan setelah restart.
+    ///
+    /// Node gratis berubah cepat; verdict seminggu lalu lebih sering
+    /// menyesatkan daripada menolong. Yang lebih tua dibuang saat dimuat.
+    public nonisolated static let pingTTL: TimeInterval = 7 * 24 * 3600
+
+    /// Buang verdict yang sudah kedaluwarsa. Murni supaya bisa diuji.
+    public nonisolated static func prunedPing(_ map: [String: PingResult],
+                                              now: Date = Date()) -> [String: PingResult] {
+        map.filter { now.timeIntervalSince($0.value.at) < pingTTL }
+    }
 
     /// PERFORMA (D61): keenam store dibaca ASYNC lewat `JSONStore.loadAsync`.
     ///
@@ -228,9 +245,10 @@ public final class AppState: ObservableObject {
             async let savedSettings = settingsStore.loadAsync(defaultValue: AppSettings())
             async let savedSplit = splitStore.loadAsync(defaultValue: SplitTunnelConfig())
             async let savedMAC = macHistoryStore.loadAsync(defaultValue: [MACHistoryEntry]())
+            async let savedPing = pingStore.loadAsync(defaultValue: [String: PingResult]())
 
-            let (n, src, fav, cfg, sp, mac) = await (savedNodes, savedSources, savedFavorites,
-                                                      savedSettings, savedSplit, savedMAC)
+            let (n, src, fav, cfg, sp, mac, sping) = await (savedNodes, savedSources, savedFavorites,
+                                                      savedSettings, savedSplit, savedMAC, savedPing)
             guard self.isHydrating == false else { return }
             self.isHydrating = true
             defer { self.isHydrating = false }
@@ -239,6 +257,7 @@ public final class AppState: ObservableObject {
             if !src.isEmpty { self.sources = src }
             self.favorites = Set(fav)
             self.settings = cfg
+            self.ping = Self.prunedPing(sping)
             // Migrasi: inklusif-kosong = tidak ada trafik lewat VPN (bug
             // laporan "tersambung tapi IP tak berubah"). Kembalikan ke
             // eksklusif (VPN penuh).
@@ -441,6 +460,7 @@ public final class AppState: ObservableObject {
         nodesStore.save(nodes); sourcesStore.save(sources)
         favStore.save(Array(favorites)); settingsStore.save(settings)
         splitStore.save(split); macHistoryStore.save(macHistory)
+        pingStore.save(ping)
         rebuildSourceNames()
     }
 
@@ -481,6 +501,11 @@ public final class AppState: ObservableObject {
     public func persist(onlyMACHistory: Bool) {
         guard onlyMACHistory else { return }
         macHistoryStore.save(macHistory)
+    }
+
+    public func persist(onlyPing: Bool) {
+        guard onlyPing else { return }
+        pingStore.save(ping)
     }
 
     /// Efek samping yang bergantung pada `settings` saja. Dipisah supaya
@@ -780,7 +805,9 @@ public final class AppState: ObservableObject {
                 changed = true
             }
         }
-        if changed { nodes = nodes }
+        // Tidak perlu `nodes = nodes` di sini: menulis elemen lewat subscript
+        // SUDAH memicu didSet pada array property, jadi baris itu hanya
+        // menggandakan invalidasi seluruh cache turunan.
         return changed
     }
 
@@ -1109,7 +1136,8 @@ public final class AppState: ObservableObject {
 
         nodes[idx] = built
         ping.removeValue(forKey: built.id)
-        rebuildNodeIndex()
+        // `nodes[idx] = built` sudah memicu didSet -> `rebuildNodeIndex()`;
+        // memanggilnya lagi di sini hanya mengulang kerja O(n).
         recountManualGroup(original.sourceID)
         persist()
         return .added(1)
@@ -1297,11 +1325,34 @@ public final class AppState: ObservableObject {
     /// kalau ada alternatif, dan label di UI tetap menandainya. Hanya
     /// penolakan paksa yang dihapus.
     public func connect(node: ProxyNode) {
+        let target = settings.macAutoInterface
+        // Opsi MAC otomatis hanya punya arti kalau ada interface target yang
+        // dipilih user di layar MAC Address. Tanpa target: langsung connect,
+        // bukan menebak interface mana yang dimaksud.
+        if settings.randomMACOnConnect, Validators.isValidInterface(target) {
+            let mac = Validators.randomMAC()
+            MacSpoofClient.setMAC(iface: target, mac: mac) { [weak self] ok, _ in
+                guard let self else { return }
+                if ok { self.recordMACChange(mac: mac, kind: .auto, interface: target) }
+                self.connection.connect(node: node, split: self.split,
+                                        coreBinary: CorePaths.singBox)
+            }
+            return
+        }
         connection.connect(node: node, split: split, coreBinary: CorePaths.singBox)
     }
 
     public func disconnect() {
         connection.disconnect()
+        let target = settings.macAutoInterface
+        // Pemulihan MAC berjalan best-effort SETELAH permintaan putus dikirim:
+        // tunnel yang sedang dibongkar tidak boleh menahan pemulihan alamat.
+        if settings.restoreMACOnDisconnect, Validators.isValidInterface(target) {
+            MacSpoofClient.restoreMAC(iface: target) { [weak self] ok, msg in
+                // Pesan sukses helper = alamat yang dipulihkan (lihat HelperService).
+                if ok { self?.recordMACChange(mac: msg, kind: .auto, interface: target) }
+            }
+        }
     }
 
     /// "Sedang tersambung" menurut mesin TUN.
@@ -1566,6 +1617,9 @@ public final class AppState: ObservableObject {
             apply(await probe.verifyOne(node, testURL: currentPingTargetURL),
                   for: node.id)
         }
+        // Verdict satu node juga disimpan: kalau tidak, tombol Ping per baris
+        // hilang setelah restart sementara Ping All tetap tersimpan.
+        persist(onlyPing: true)
     }
 
     /// URL uji yang sedang dipakai — D93. Satu tempat, supaya ping per baris
@@ -1805,6 +1859,8 @@ public final class AppState: ObservableObject {
         if settings.autoSortAfterPing {
             sortByMeasuredLatency()
             persist()
+        } else {
+            persist(onlyPing: true)
         }
     }
 

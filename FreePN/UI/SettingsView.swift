@@ -133,6 +133,17 @@ struct SettingsView: View {
         PingTarget.isUsableCustomURL(state.settings.pingTargetCustomURL)
     }
 
+    /// Versi dari bundle, bukan literal.
+    ///
+    /// `Text("FreePN 1.0")` sebelumnya hardcode: setiap rilis baru harus ingat
+    /// mengubahnya, dan kalau lupa layar Tentang berbohong. Info.plist sudah
+    /// jadi satu-satunya sumber kebenaran versi.
+    private var appVersionString: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return b.isEmpty ? "FreePN \(v)" : "FreePN \(v) (\(b))"
+    }
+
     // MARK: - Target uji internet (D93)
 
     /// Baris pengaturan ke mana uji internet ditembak.
@@ -446,10 +457,19 @@ struct SettingsView: View {
             .padding(.vertical, 3)
             Hairline()
             HStack {
-                Button("action_reset", role: .destructive) { resetData() }
+                Button("action_reset", role: .destructive) { showResetConfirm = true }
                     .buttonStyle(GhostButtonStyle())
                 Spacer(minLength: 0)
             }
+        }
+        // Menghapus seluruh daftar server tidak boleh terjadi karena klik tak
+        // sengaja: tanpa konfirmasi, satu klik langsung membuang nodes, hasil
+        // ping, dan favorit.
+        .alert(L10n.string("reset_confirm_title"), isPresented: $showResetConfirm) {
+            Button(L10n.string("action_delete"), role: .destructive) { resetData() }
+            Button(L10n.string("action_cancel"), role: .cancel) {}
+        } message: {
+            Text("reset_confirm_message")
         }
     }
 
@@ -458,7 +478,7 @@ struct SettingsView: View {
     private var aboutCard: some View {
         SettingsCard("info.circle", "sect_about") {
             SettingRow("app_version", detail: "app_build_note") {
-                Text("FreePN 1.0")
+                Text(verbatim: appVersionString)
                     .font(Theme.font(.callout, design: .monospaced))
                     .foregroundColor(Palette.textSecondary)
             }
@@ -567,11 +587,15 @@ struct SettingsView: View {
 
     @State private var showLicenses = false
     @State private var showAppLicense = false
+    @State private var showResetConfirm = false
 
     private func resetData() {
-        // Reset menyentuh SEGALA store, jadi `persist()` penuh yang tepat di
-        // sini — bukan varian per-store.
+        // Cakupan yang dijanjikan dialog konfirmasi: server, hasil ping,
+        // favorit, dan pilihan aktif. Sumber langganan & pengaturan sengaja
+        // TIDAK ikut dihapus — refresh berikutnya mengunduh ulang daftarnya.
         state.nodes = []; state.ping = [:]; state.favorites = []
+        state.selectedNodeID = nil
+        state.clearPingLog()
         state.persist()
     }
 }

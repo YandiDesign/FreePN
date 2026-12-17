@@ -23,6 +23,14 @@ public enum FreePort {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { close(fd) }
+        // SO_REUSEADDR: socket yang baru ditutup bisa tertinggal di TIME_WAIT
+        // selama beberapa menit, dan tanpa opsi ini bind() GAGAL padahal tidak
+        // ada yang mendengarkan di port itu. Akibatnya port default bergeser
+        // (28108 -> 28109 ...) tiap reconnect, dan semua yang menghardcode port
+        // (proxy terminal, skrip user) ikut rusak. Di BSD opsi ini hanya
+        // melewati TIME_WAIT, TIDAK membajak listener yang aktif.
+        var one: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)

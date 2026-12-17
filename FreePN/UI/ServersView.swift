@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Daftar server lengkap dengan pencarian, filter tipe, dan tabel bergaya
 /// redesign.
@@ -612,6 +613,9 @@ struct ServersView: View {
                 Label(state.favorites.contains(n.id) ? "action_unfavorite" : "action_favorite",
                       systemImage: state.favorites.contains(n.id) ? "star.slash" : "star")
             }
+            Button { copyLink(n) } label: {
+                Label("action_copy_link", systemImage: "doc.on.doc")
+            }
             Divider()
             Text(n.endpoint(includePort: true))
         }
@@ -742,5 +746,12 @@ struct ServersView: View {
         if state.favorites.contains(n.id) { state.favorites.remove(n.id) }
         else { state.favorites.insert(n.id) }
         state.persist(onlyFavorites: true)
+    }
+
+    /// Salin node sebagai share-link. Encoder-nya sudah ada (dipakai backup
+    /// grup manual), jadi di sini hanya soal memberi jalan di UI.
+    private func copyLink(_ n: ProxyNode) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(ShareLinkEncoder.link(for: n), forType: .string)
     }
 }

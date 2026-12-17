@@ -87,6 +87,29 @@ public struct SplitTunnelConfig: Codable {
         }
     }
 
+    /// Daftar app untuk mode yang sedang dipilih, TANPA memperhatikan sakelar.
+    ///
+    /// Bedanya dengan `activeApps` penting dan itulah inti bug yang pernah
+    /// ada: `activeApps` mengosongkan diri saat sakelar split dimatikan.
+    /// UI yang memakai `activeApps` untuk mengisi buffer lalu menyimpan
+    /// kembali lewat `replaceActive` akan MENGHAPUS daftar tersimpan hanya
+    /// karena user menyalakan lagi sakelarnya. Daftar milik mode tidak
+    /// berubah hanya karena sakelar dimatikan.
+    public var modeApps: [String] {
+        switch mode {
+        case .inclusive: return inclusiveApps
+        case .exclusive: return exclusiveApps
+        }
+    }
+
+    /// Seperti `modeApps`, untuk domain.
+    public var modeDomains: [String] {
+        switch mode {
+        case .inclusive: return inclusiveDomains
+        case .exclusive: return exclusiveDomains
+        }
+    }
+
     /// Apakah mode + daftar yang aktif menyisakan SESUATU untuk diputuskan?
     ///
     /// Inklusif tanpa app DAN tanpa domain = semua trafik bypass, jadi

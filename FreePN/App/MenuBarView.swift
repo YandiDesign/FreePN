@@ -16,6 +16,10 @@ struct MenuBarView: View {
             Text("mode_inclusive").tag(SplitMode.inclusive)
             Text("mode_exclusive").tag(SplitMode.exclusive)
         }
+        // Menu bar tidak melewati tombol Save seperti layar Split Tunneling,
+        // jadi perubahannya harus langsung ditulis ke disk. Tanpa ini, mode
+        // yang dipilih dari menu bar hilang begitu app ditutup.
+        .onChange(of: state.split.mode) { _ in state.persist(onlySplit: true) }
         Divider()
         Button("action_quit") { NSApplication.shared.terminate(nil) }
     }

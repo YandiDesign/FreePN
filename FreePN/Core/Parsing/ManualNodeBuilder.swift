@@ -133,7 +133,16 @@ public struct ManualNodeDraft {
         let useReality = !pbk.isEmpty
         // REALITY aktif kalau ada public key. Tanpa `pbk`, flag TLS biasa akan
         // membuat config yang ditolak core — lebih baik bilang terus terang.
-        let tlsOn = useReality || tlsEnabled
+        //
+        // `tlsAllowed` menutup jebakan: form TIDAK menampilkan toggle TLS untuk
+        // protokol yang tidak mendukungnya (`supportsTLS`), tapi nilai default
+        // draft adalah `true`. Tanpa baris ini, node HTTP/SOCKS/Shadowsocks
+        // yang ditambahkan lewat form diam-diam dibuat ber-TLS — dan untuk SS,
+        // sing-box menolak outbound-nya (TLS tidak ada di skema SS), sehingga
+        // node manual yang benar pun gagal validasi. Hysteria2 sengaja tetap
+        // boleh: QUIC-nya memang wajib TLS.
+        let tlsAllowed = proto != .http && proto != .socks && proto != .shadowsocks
+        let tlsOn = useReality || (tlsEnabled && tlsAllowed)
         let tls = TLSOptions(
             enabled: tlsOn,
             sni: clean(sni).isEmpty ? h : clean(sni),

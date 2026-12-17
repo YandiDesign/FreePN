@@ -15,11 +15,34 @@ public enum GeoIPResolver {
     /// Cache hasil per host. Host yang sama sering muncul berkali-kali di
     /// feed (sumber aggregator mengulang node yang sama), jadi tanpa
     /// cache satu feed bisa memicu ribuan query DNS.
-    private static var cache: [String: String?] = [:]
+    ///
+    /// Diberi waktu (`at`) dan umur maksimum: IP sebuah domain bisa berubah
+    /// (CDN, server pindah), dan tanpa kedaluwarsa hasil resolusi pertama
+    /// dipakai selamanya sampai app restart. Yang negatif (domain mati) juga
+    /// kedaluwarsa supaya domain yang hidup lagi tidak dikunci mati.
+    private struct CacheEntry {
+        var value: String?
+        var at: Date
+    }
+    private static var cache: [String: CacheEntry] = [:]
+    /// Umur cache resolusi DNS.
+    public static let cacheTTL: TimeInterval = 6 * 3600
     /// Koordinat kota hasil resolusi DNS, supaya pin peta tidak jatuh ke
     /// centroid negara hanya karena host-nya domain, bukan IP literal.
     private static var coordinateCache: [String: (lat: Double, lng: Double)] = [:]
     private static let cacheLock = NSLock()
+
+    /// Baca cache yang masih berlaku. `nil` = tidak ada / kedaluwarsa.
+    private static func cached(_ key: String) -> String?? {
+        cacheLock.withLock {
+            guard let hit = cache[key] else { return nil }
+            guard Date().timeIntervalSince(hit.at) < cacheTTL else {
+                cache.removeValue(forKey: key)
+                return nil
+            }
+            return .some(hit.value)
+        }
+    }
 
     /// Bersihkan cache (test).
     public static func resetCache() {
@@ -53,10 +76,10 @@ public enum GeoIPResolver {
         // `withLock` (bukan lock/unlock terpisah) wajib di sini: dipanggil
         // dari konteks async, dan Swift 6 menolak `lock()` di sana — bukan
         // sekadar peringatan.
-        if let cached = cacheLock.withLock({ cache[key] }) { return cached }
+        if let cached = cached(key) { return cached }
 
         guard let ip = await resolveHostIPv4(key) else {
-            cacheLock.withLock { cache[key] = nil }
+            cacheLock.withLock { cache[key] = CacheEntry(value: nil, at: Date()) }
             return nil
         }
         return remember(host: key, ip: ip)
@@ -66,7 +89,7 @@ public enum GeoIPResolver {
     private static func remember(host: String, ip: String) -> String? {
         guard let cc = GeoIP.countryCode(forIPv4: ip) else { return nil }
         cacheLock.withLock {
-            cache[host] = cc
+            cache[host] = CacheEntry(value: cc, at: Date())
             if let hit = GeoIP.lookup(ip), let lat = hit.latitude, let lng = hit.longitude {
                 coordinateCache[host] = (lat, lng)
             }
@@ -97,10 +120,10 @@ public enum GeoIPResolver {
             return GeoIP.countryCode(forIPv4: host)
         }
 
-        if let cached = cacheLock.withLock({ cache[host] }) { return cached }
+        if let cached = cached(host) { return cached }
 
         guard let ip = await resolveHostIPv4(host) else {
-            cacheLock.withLock { cache[host] = nil }
+            cacheLock.withLock { cache[host] = CacheEntry(value: nil, at: Date()) }
             return nil
         }
         return remember(host: host.lowercased(), ip: ip)

@@ -101,8 +101,11 @@ struct SplitTunnelView: View {
     /// nilai lama.
     private func loadFromStateIfNeeded() {
         guard !didLoad else { return }
-        staged = Set(state.split.activeApps)
-        stagedDomains = Set(state.split.activeDomains)
+        // `modeApps`/`modeDomains`, BUKAN `activeApps`/`activeDomains`:
+        // yang aktif kosong saat sakelar split mati, dan buffer yang termuat
+        // kosong lalu disimpan kembali akan menghapus daftar tersimpan.
+        staged = Set(state.split.modeApps)
+        stagedDomains = Set(state.split.modeDomains)
         stagedMode = state.split.mode
         stagedEnabled = state.split.isEnabled
         didLoad = true
@@ -110,8 +113,8 @@ struct SplitTunnelView: View {
 
     /// Ada perubahan yang belum disimpan?
     private var isDirty: Bool {
-        staged != Set(state.split.activeApps)
-            || stagedDomains != Set(state.split.activeDomains)
+        staged != Set(state.split.modeApps)
+            || stagedDomains != Set(state.split.modeDomains)
             || stagedMode != state.split.mode
             || stagedEnabled != state.split.isEnabled
     }

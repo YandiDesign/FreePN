@@ -425,6 +425,19 @@ public struct Sparkline: View {
     @State private var yScale = TrafficYScale()
 
     public var body: some View {
+        // Tanpa data: jangan menjadwalkan frame 60 fps untuk menggambar
+        // sesuatu yang kosong. `TimelineView(.animation)` tetap membangunkan
+        // render loop walau isinya nol, dan grafik ini selalu ada di layar
+        // Sambung.
+        if series.isEmpty && (secondary?.isEmpty ?? true) {
+            Color.clear
+        } else {
+            timeline
+        }
+    }
+
+    @ViewBuilder
+    private var timeline: some View {
         // `.animation` = jadwal refresh-rate display (60 Hz di layar modern).
         // Closure-nya jalan tiap frame; di dalamnya hanya aritmetika ringan
         // over ≤ 128 sampel per seri, tanpa alokasi besar.

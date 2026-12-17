@@ -206,14 +206,18 @@ public struct SingBoxConfigBuilder: VPNCore {
         p.standardError = err
 
         // Kumpulkan output di queue terpisah SELAGI proses berjalan.
+        //
+        // Variabel bersama dijaga lock: dua closure pembaca berjalan di thread
+        // berbeda, dan versi lama menulis `outData`/`errData` langsung dari
+        // keduanya (data race yang tidak terlihat di Swift 5 tapi UB).
         let collector = DispatchQueue(label: "freepn.singbox.validate", attributes: .concurrent)
-        var outData = Data(), errData = Data()
+        let box = ValidationBox()
         let group = DispatchGroup()
         for pipe in [out, err] {
             group.enter()
             collector.async {
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if pipe === out { outData = data } else { errData = data }
+                box.store(data, fromStdout: pipe === out)
                 group.leave()
             }
         }
@@ -223,27 +227,28 @@ public struct SingBoxConfigBuilder: VPNCore {
         }
 
         // Tunggu proses dengan batas waktu. `waitUntilExit()` tidak punya
-        // timeout, jadi batasnya lewat `terminationHandler` + `DispatchGroup`.
+        // timeout, jadi batasnya lewat grup + terminationHandler. Status keluar
+        // ditulis handler di thread lain, jadi dibaca lewat lock yang sama.
         let finished = DispatchGroup()
         finished.enter()
-        var exitStatus: Int32 = -1
-        var timedOut = false
         p.terminationHandler = { proc in
-            exitStatus = proc.terminationStatus
+            box.setExit(proc.terminationStatus)
             finished.leave()
         }
         if finished.wait(timeout: .now() + timeout) == .timedOut {
-            timedOut = true
             p.terminate()
             // Beri kesempatan singkat untuk benar-benar mati.
             _ = finished.wait(timeout: .now() + 1)
+            _ = group.wait(timeout: .now() + 1)
+            return .failed("timeout")
         }
         // Tunggu juga sampai pipe habis dibaca; tanpa ini `readDataToEndOfFile`
         // bisa menggantung bila anak masih memegang fd.
         _ = group.wait(timeout: .now() + 1)
 
-        if timedOut { return .failed("timeout") }
+        let exitStatus = box.exitStatus
         if exitStatus == 0 { return .ok }
+        let (outData, errData) = box.output
         let diag = String(decoding: errData.isEmpty ? outData : errData, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return .rejected(diag.isEmpty ? "exit \(exitStatus)" : diag)
@@ -323,6 +328,11 @@ public struct SingBoxConfigBuilder: VPNCore {
             var t: [String: Any] = ["enabled": true]
             if let sni = tls.sni, !sni.isEmpty { t["server_name"] = sni }
             t["insecure"] = tls.allowInsecure
+            // ALPN ikut dikirim. Sebelumnya field ini hanya diparse dan
+            // disimpan — builder tidak pernah menuliskannya, jadi link yang
+            // menentukan `alpn=h2` tetap tampil benar di UI tapi core-nya
+            // memakai default dan ditolak server yang hanya menerima h2.
+            if let alpn = tls.alpn, !alpn.isEmpty { t["alpn"] = alpn }
             // REALITY (VLESS): butuh public key + short id + sidik uTLS.
             if tls.isReality {
                 var reality: [String: Any] = [
@@ -474,5 +484,38 @@ public struct SingBoxConfigBuilder: VPNCore {
             rules.append(["domain_suffix": domains, "server": server])
         }
         return rules
+    }
+}
+
+/// Kotak bersama untuk hasil `sing-box check` yang dikumpulkan dari beberapa
+/// thread sekaligus (dua pembaca pipe + `terminationHandler`).
+///
+/// Versi lama menyimpan hasilnya di variabel lokal biasa dan menulisnya dari
+/// closure yang berjalan di thread berbeda. Itu data race: hasilnya kebetulan
+/// benar di Swift 5, tapi tidak dijamin dan ditolak Swift 6.
+private final class ValidationBox {
+    private let lock = NSLock()
+    private var out = Data()
+    private var err = Data()
+    private var status: Int32 = -1
+
+    func store(_ data: Data, fromStdout: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        if fromStdout { out = data } else { err = data }
+    }
+
+    func setExit(_ code: Int32) {
+        lock.lock(); defer { lock.unlock() }
+        status = code
+    }
+
+    var exitStatus: Int32 {
+        lock.lock(); defer { lock.unlock() }
+        return status
+    }
+
+    var output: (Data, Data) {
+        lock.lock(); defer { lock.unlock() }
+        return (out, err)
     }
 }

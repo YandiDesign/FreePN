@@ -121,7 +121,7 @@ FreePN **tidak** menjalankan atau menjual server VPN sendiri. Aplikasi ini mengu
 > - FreePN **bukan alat anonimitas**. Tidak ada node gratis yang layak dipercaya untuk pekerjaan yang kritis terhadap privasi.
 > - Node gratis bisa melihat trafik yang tidak terenkripsi dan bisa dioperasikan siapa saja. Perlakukan seperti Wi-Fi publik yang tidak Anda kendalikan.
 > - Feed gratis sering berotasi dan hilang. Kalau node berhenti berfungsi, refresh sumber Anda — itu normal.
-> - Pengecekan IP publik (api.ipify.org) **mati secara default**; tidak ada yang dikirim ke mana pun kecuali Anda memintanya.
+> - Pengecekan IP keluar dilakukan **lewat terowongan VPN** (api.ipify.org) setelah tersambung, untuk membuktikan terowongan benar-benar mengalirkan trafik; IP asli Anda tidak pernah dikirim langsung. Setelan "Tampilkan IP publik" hanya mengatur apakah angkanya ditampilkan.
 
 ## Unduh
 
@@ -238,7 +238,7 @@ Aplikasi tersedia dalam **Bahasa Indonesia** dan **English** (`FreePN/Localizati
 
 ## Lisensi
 
-[MIT](LICENSE) © 2026 YandiDesign — bebas dipakai, di-fork, dan didistribusikan ulang, **dengan atribusi**: sertakan notice copyright dan kredit di layar About aplikasi. Persyaratan atribusi lengkap ada di file [LICENSE](LICENSE).
+[MIT](LICENSE) © 2026 YandiDesign — bebas dipakai, di-fork, dan didistribusikan ulang, **dengan atribusi**: distribusi ulang **tidak boleh** menghapus atau mengganti notice copyright, notice izin ini, maupun kredit di layar About aplikasi. Persyaratan atribusi lengkap ada di file [LICENSE](LICENSE).
 
 Komponen pihak ketiga:
 

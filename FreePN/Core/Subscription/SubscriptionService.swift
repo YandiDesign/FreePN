@@ -137,7 +137,9 @@ public final class SubscriptionService: @unchecked Sendable {
 
     /// UTF-8 dengan fallback lossy + pelepasan BOM.
     private static func decodeText(_ data: Data) -> String {
-        let trimmed = data.first == 0xEF ? data.dropFirst(3) : data[...]
+        // BOM hanya dilepas kalau BENAR-BENAR BOM (3 byte). Versi lama membuang
+        // 3 byte pertama setiap kali byte pertama 0xEF, walau bukan BOM.
+        let trimmed = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
         return String(decoding: trimmed, as: UTF8.self)
     }
 

@@ -138,12 +138,15 @@ public final class HealthChecker: ObservableObject {
             let c = NSXPCConnection(machServiceName: AppConstants.helperMachService, options: .privileged)
             c.remoteObjectInterface = NSXPCInterface(with: FreePNHelperProtocol.self)
             c.resume()
-            var done = false
+            // Sama seperti `ConnectionManager`: reply XPC dan timeout bisa
+            // selesai bersamaan, dan double-resume = fatal error.
+            let resumed = ResumeGuard<String?>(cont)
             let finish: (String?) -> Void = { v in
-                if !done { done = true; c.invalidate(); cont.resume(returning: v) }
+                c.invalidate()
+                resumed.resume(v)
             }
             guard let proxy = c.remoteObjectProxyWithErrorHandler({ _ in finish(nil) }) as? FreePNHelperProtocol else {
-                c.invalidate(); cont.resume(returning: nil); return
+                finish(nil); return
             }
             proxy.version { v in finish(v) }
             DispatchQueue.global().asyncAfter(deadline: .now() + 3) { finish(nil) }

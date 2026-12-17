@@ -121,7 +121,7 @@ It does **not** run or sell its own VPN servers. Instead it aggregates **free pu
 > - FreePN is **not an anonymity tool**. No free node should be trusted for privacy-critical work.
 > - A free node can see unencrypted traffic passing through it and may be operated by anyone. Treat it like public Wi-Fi you do not control, but faster to switch.
 > - Free feeds rotate and disappear often. If nodes stop working, refresh your sources — that is normal.
-> - The public IP check (api.ipify.org) is **off by default**; nothing is sent anywhere unless you ask for it.
+> - The exit IP shown in the app is checked **through the VPN tunnel** (api.ipify.org) after connecting, to verify the tunnel actually carries traffic; your real IP is never sent directly. The "Show public IP" setting only controls whether it is displayed.
 
 ## Download
 
@@ -238,7 +238,7 @@ The app ships in **English** and **Bahasa Indonesia** (`FreePN/Localization/{en,
 
 ## License
 
-[MIT](LICENSE) © 2026 YandiDesign — free to use, fork, and redistribute, **with attribution**: keep the copyright notice and the in-app About credits. The [LICENSE](LICENSE) file contains the full attribution requirement.
+[MIT](LICENSE) © 2026 YandiDesign — free to use, fork, and redistribute, **with attribution**: redistributions **may not** remove or replace the copyright notice, this permission notice, or the in-app About credits. The [LICENSE](LICENSE) file contains the full attribution requirement.
 
 Third-party components:
 

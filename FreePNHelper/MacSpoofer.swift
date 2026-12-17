@@ -1,5 +1,54 @@
 import Foundation
 
+/// Alamat MAC asli per interface, disimpan di berkas milik ROOT.
+///
+/// Kenapa di helper dan bukan di app: macOS (terutama Apple Silicon) sering
+/// tidak mengungkap MAC keras ke proses user biasa, jadi app tidak punya angka
+/// asli untuk "dikembalikan". Helper yang melakukan perubahan, jadi helper
+/// juga yang mencatat nilai sebelumnya.
+///
+/// Berkasnya root-owned (0600) supaya user biasa tidak bisa memalsukan
+/// "alamat asli" lalu meminta helper menulisnya sebagai root.
+final class MACOriginals {
+    static let path = "/Library/Application Support/FreePN/mac-originals.json"
+
+    private var map: [String: String] = [:]
+    private let lock = NSLock()
+
+    init() {
+        let data = try? Data(contentsOf: URL(fileURLWithPath: Self.path))
+        map = data.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    }
+
+    /// Alamat yang tercatat SEBELUM interface ini pertama kali diubah.
+    func original(for iface: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return map[iface]
+    }
+
+    /// Catat alamat saat ini sebagai "asli" bila belum ada catatan.
+    ///
+    /// Hanya yang PERTAMA kali disimpan: setelah MAC diubah, `current` sudah
+    /// nilai palsu — menimpanya berarti kehilangan satu-satunya jejak asli.
+    func remember(iface: String, mac: String) {
+        guard Validators.isValidMACFormat(mac) else { return }
+        lock.lock(); defer { lock.unlock() }
+        guard map[iface] == nil else { return }
+        map[iface] = mac.lowercased()
+        saveLocked()
+    }
+
+    private func saveLocked() {
+        let dir = (Self.path as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(map) else { return }
+        let url = URL(fileURLWithPath: Self.path)
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600],
+                                               ofItemAtPath: Self.path)
+    }
+}
+
 /// MAC spoofing HANYA di helper, array argumen (tanpa shell string).
 final class MacSpoofer {
     var lastError: String = ""

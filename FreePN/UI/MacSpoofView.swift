@@ -105,6 +105,15 @@ struct MacSpoofView: View {
             }
 
             interfaceList
+            if !ifaces.isEmpty {
+                // Menjelaskan hubungan yang tadinya tak terlihat: interface
+                // yang dipilih di sini adalah target opsi MAC otomatis.
+                Text("mac_auto_target_hint")
+                    .font(Theme.font(.caption2))
+                    .foregroundColor(Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(18)
         .freepnCard(padding: 0)
@@ -173,7 +182,13 @@ struct MacSpoofView: View {
                             .strokeBorder(it.name == selected ? Palette.mint.opacity(0.45) : Color.clear,
                                           lineWidth: 1)
                     )
-                    .onTapGesture { selected = it.name }
+                    .onTapGesture {
+                        selected = it.name
+                        // Interface yang dipilih = target opsi MAC otomatis
+                        // (acak saat connect / pulihkan saat putus).
+                        state.settings.macAutoInterface = it.name
+                        state.persist(onlySettings: true)
+                    }
                 }
             }
         }
@@ -515,11 +530,14 @@ struct MacSpoofView: View {
     // MARK: - Aksi
 
     private func loadInterfaces() {
+        let preferred = state.settings.macAutoInterface
         DispatchQueue.global().async {
             let list = MacSpoofClient.listInterfaces()
             DispatchQueue.main.async {
                 ifaces = list
-                if selected == nil { selected = list.first?.name }
+                if selected == nil {
+                    selected = list.first(where: { $0.name == preferred })?.name ?? list.first?.name
+                }
             }
         }
     }
@@ -536,9 +554,12 @@ struct MacSpoofView: View {
     }
 
     private func restore(_ it: MACInterface) {
-        MacSpoofClient.setMAC(iface: it.name, mac: it.hardwareMAC) { ok, msg in
-            message = ok ? NSLocalizedString("mac_restored", comment: "") : msg
-            if ok { state.recordMACChange(mac: it.hardwareMAC, kind: .restore, interface: it.name) }
+        MacSpoofClient.restoreMAC(iface: it.name) { ok, msg in
+            message = ok ? NSLocalizedString("mac_restored", comment: "")
+                         : (msg == "no_original" ? NSLocalizedString("mac_no_original", comment: "") : msg)
+            // Pesan sukses helper = alamat yang dipulihkan (lihat HelperService):
+            // riwayat mencatat nilai nyata, bukan tebakan dari UI.
+            if ok { state.recordMACChange(mac: msg, kind: .restore, interface: it.name) }
             loadInterfaces()
         }
     }
@@ -566,8 +587,46 @@ struct MacSpoofView: View {
 
 /// Klien XPC untuk MAC (via helper). Daftar interface dibaca lokal via networksetup.
 public enum MacSpoofClient {
+    /// Membungkus callback reply supaya: (1) dipanggil tepat sekali walau
+    /// reply XPC dan timeout berlomba, dan (2) selalu di main thread.
+    ///
+    /// Tanpa timeout, helper yang menggantung membuat pemanggil (mis. tombol
+    /// Sambung yang menunggu MAC diubah) tidak pernah lanjut. Tanpa
+    /// sekali-saja, dua jalur bisa memanggil callback yang sama dua kali.
+    private final class ReplyOnce {
+        private var done = false
+        private let lock = NSLock()
+        private let body: (Bool, String) -> Void
+        init(_ body: @escaping (Bool, String) -> Void) { self.body = body }
+        func call(_ ok: Bool, _ msg: String) {
+            lock.lock()
+            if done { lock.unlock(); return }
+            done = true
+            lock.unlock()
+            DispatchQueue.main.async { self.body(ok, msg) }
+        }
+    }
     public static func listInterfaces() -> [MACInterface] {
+        // SATU panggilan system_profiler untuk SEMUA interface.
+        //
+        // Versi lama menjalankan `system_profiler SPNetworkDataType` sekali
+        // per interface (di `hardwareMAC(of:)`), dan tiap proses itu makan
+        // ±1 detik serta memuat basis data sistem yang besar. Dengan 3
+        // interface, layar MAC butuh 3 detik hanya untuk nama hardware.
+        // Datanya sama persis, cuma dijalankan sekali lalu diindeks.
+        let hw = hardwareMACs()
         var out: [MACInterface] = []
+        for (port, device) in hardwarePorts() {
+            guard Validators.isValidInterface(device) else { continue }
+            out.append(MACInterface(name: device, device: port,
+                                    currentMAC: currentMAC(of: device) ?? "—",
+                                    hardwareMAC: hw[device] ?? ""))
+        }
+        return out
+    }
+
+    /// Pasangan (Hardware Port, Device) dari `networksetup`.
+    private static func hardwarePorts() -> [(String, String)] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
         p.arguments = ["-listallhardwareports"]
@@ -578,64 +637,55 @@ public enum MacSpoofClient {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         let txt = String(data: data, encoding: .utf8) ?? ""
-        var port = "", device = ""
+        var out: [(String, String)] = []
+        var port = ""
         for line in txt.components(separatedBy: .newlines) {
-            if line.hasPrefix("Hardware Port:") { port = line.replacingOccurrences(of: "Hardware Port:", with: "").trimmingCharacters(in: .whitespaces) }
-            else if line.hasPrefix("Device:") {
-                device = line.replacingOccurrences(of: "Device:", with: "").trimmingCharacters(in: .whitespaces)
-                if Validators.isValidInterface(device) {
-                    let cur = currentMAC(of: device) ?? "—"
-                    // BUG LAMA (D61): `hardwareMAC` diisi dengan nilai yang
-                    // SAMA dengan `currentMAC`, sehingga `spoofActive`
-                    // (`currentMAC != hardwareMAC`) secara struktural SELALU
-                    // false — kartu ini tidak pernah bisa menampilkan status
-                    // "dispoof" yang benar, dan riwayat yang disimpan ikut
-                    // keliru.
-                    //
-                    // Alamat keras yang benar ada di system_profiler, di blok
-                    // "Hardware Port:". Kalau macOS tidak memberi tahu
-                    // (Apple Silicon memblokirnya), kita perlu tahu itu secara
-                    // eksplisit — nilai kosong, bukan pen disinformation.
-                    let hw = hardwareMAC(of: device) ?? ""
-                    out.append(MACInterface(name: device, device: port,
-                                            currentMAC: cur, hardwareMAC: hw))
-                }
+            if line.hasPrefix("Hardware Port:") {
+                port = line.replacingOccurrences(of: "Hardware Port:", with: "")
+                    .trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("Device:") {
+                let device = line.replacingOccurrences(of: "Device:", with: "")
+                    .trimmingCharacters(in: .whitespaces)
+                out.append((port, device))
             }
         }
         return out
     }
 
-    /// Alamat keras dari `Hardware Port` di system_profiler.
+    /// Alamat keras per interface dari SATU `system_profiler SPNetworkDataType`.
     ///
     /// Kosong berarti "tidak diketahui" (macOS baru / Apple Silicon) — bukan
-    /// berarti sama dengan alamat sekarang. Teks "Default"/"—" disetir ulang
+    /// berarti sama dengan alamat sekarang. Teks "Default"/"—" disaring ulang
     /// ke `nil` supaya tidak disamakan dengan MAC asli.
-    private static func hardwareMAC(of iface: String) -> String? {
+    ///
+    /// Kuncinya adalah nilai baris `Hardware Port:` (perilaku yang sama dengan
+    /// versi lama, yang mencocokkan nilai itu dengan nama interface), dan
+    /// kemunculan PERTAMA yang menang.
+    private static func hardwareMACs() -> [String: String] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
         p.arguments = ["SPNetworkDataType"]
         let pipe = Pipe(); p.standardOutput = pipe
-        do { try p.run() } catch { return nil }
+        do { try p.run() } catch { return [:] }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         let txt = String(data: data, encoding: .utf8) ?? ""
 
-        // Cari blok yang headed "Hardware Port: <iface>", lalu baris "MAC Address:".
-        var inBlock = false
+        var map: [String: String] = [:]
+        var block: String? = nil
         for raw in txt.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("Hardware Port:") {
-                let port = line.replacingOccurrences(of: "Hardware Port:", with: "")
+                block = line.replacingOccurrences(of: "Hardware Port:", with: "")
                     .trimmingCharacters(in: .whitespaces)
-                inBlock = (port == iface)
                 continue
             }
-            guard inBlock, line.hasPrefix("MAC Address:") else { continue }
+            guard let key = block, line.hasPrefix("MAC Address:") else { continue }
             let mac = line.replacingOccurrences(of: "MAC Address:", with: "")
                 .trimmingCharacters(in: .whitespaces)
-            if Validators.isValidMACFormat(mac) { return mac }
+            if Validators.isValidMACFormat(mac), map[key] == nil { map[key] = mac }
         }
-        return nil
+        return map
     }
 
     private static func currentMAC(of iface: String) -> String? {
@@ -656,16 +706,47 @@ public enum MacSpoofClient {
     }
 
     public static func setMAC(iface: String, mac: String, reply: @escaping (Bool, String) -> Void) {
-        guard Validators.isValidInterface(iface) else { reply(false, "iface"); return }
-        guard Validators.isValidMACFormat(mac) else { reply(false, "mac"); return }
+        let once = ReplyOnce(reply)
+        guard Validators.isValidInterface(iface) else { once.call(false, "iface"); return }
+        guard Validators.isValidMACFormat(mac) else { once.call(false, "mac"); return }
+        let conn = NSXPCConnection(machServiceName: AppConstants.helperMachService, options: .privileged)
+        conn.remoteObjectInterface = NSXPCInterface(with: FreePNHelperProtocol.self)
+        conn.resume()
+        // Reply XPC datang di antrean internal koneksi, BUKAN main thread.
+        // Pemanggil (view) menulis @State dan memanggil `@MainActor`
+        // `recordMACChange` di dalamnya, jadi hasilnya WAJIB dipindah ke main
+        // dulu. Tanpa ini: data race yang bisa crash, bukan sekadar warning.
+        guard let proxy = conn.remoteObjectProxyWithErrorHandler({ e in
+            conn.invalidate(); once.call(false, e.localizedDescription)
+        }) as? FreePNHelperProtocol else { conn.invalidate(); once.call(false, "xpc"); return }
+        proxy.setMAC(interface: iface, mac: mac) { ok, msg in
+            conn.invalidate(); once.call(ok, msg)
+        }
+        // Helper bisa menggantung (menahan lock MAC, XPC tersendat). Tanpa
+        // batas ini, pemanggil yang menunggu (mis. tombol Sambung saat opsi
+        // acak-MAC aktif) tidak pernah lanjut dan tidak pernah dapat pesan.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { once.call(false, "timeout") }
+    }
+
+    /// Kembalikan MAC interface ke alamat aslinya, lewat data yang disimpan
+    /// helper (root-owned) saat MAC pertama kali diubah.
+    ///
+    /// Beda dengan `setMAC(iface:mac:)` yang menulis alamat dari app: di sini
+    /// app tidak perlu tahu alamat aslinya sama sekali. Itu penting karena
+    /// macOS di Apple Silicon sering tidak mengungkap MAC keras ke proses
+    /// user biasa.
+    public static func restoreMAC(iface: String, reply: @escaping (Bool, String) -> Void) {
+        let once = ReplyOnce(reply)
+        guard Validators.isValidInterface(iface) else { once.call(false, "iface"); return }
         let conn = NSXPCConnection(machServiceName: AppConstants.helperMachService, options: .privileged)
         conn.remoteObjectInterface = NSXPCInterface(with: FreePNHelperProtocol.self)
         conn.resume()
         guard let proxy = conn.remoteObjectProxyWithErrorHandler({ e in
-            conn.invalidate(); reply(false, e.localizedDescription)
-        }) as? FreePNHelperProtocol else { conn.invalidate(); reply(false, "xpc"); return }
-        proxy.setMAC(interface: iface, mac: mac) { ok, msg in
-            conn.invalidate(); reply(ok, msg)
+            conn.invalidate(); once.call(false, e.localizedDescription)
+        }) as? FreePNHelperProtocol else { conn.invalidate(); once.call(false, "xpc"); return }
+        proxy.restoreMAC(interface: iface) { ok, msg in
+            conn.invalidate(); once.call(ok, msg)
         }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { once.call(false, "timeout") }
     }
 }

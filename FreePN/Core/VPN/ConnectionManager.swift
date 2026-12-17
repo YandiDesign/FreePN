@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Combine
+import AppKit
 import os
 
 /// Jejak keputusan VPN di unified log (`subsystem == "com.freepn.app"`).
@@ -161,10 +162,17 @@ public final class ConnectionManager: ObservableObject {
     private func stopHelperCore() async {
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             let conn = xpc(); conn.resume()
-            var done = false
-            let finish = { if !done { done = true; conn.invalidate(); cont.resume() } }
+            // ResumeGuard, BUKAN `var done` biasa: reply XPC dan timer timeout
+            // datang dari thread berbeda dan bisa bersamaan. Me-resume
+            // CheckedContinuation dua kali adalah FATAL ERROR, dan `if !done`
+            // tanpa lock tidak mencegahnya (baca-tulis dari dua thread).
+            let resumed = ResumeGuard<Void>(cont)
+            let finish: () -> Void = {
+                conn.invalidate()
+                resumed.resume(())
+            }
             guard let proxy = conn.remoteObjectProxyWithErrorHandler({ _ in finish() }) as? FreePNHelperProtocol else {
-                conn.invalidate(); cont.resume(); return
+                finish(); return
             }
             proxy.stopCore { _, _ in finish() }
             // Pengaman: jangan tunggu selamanya bila helper macet.
@@ -370,7 +378,7 @@ public final class ConnectionManager: ObservableObject {
                 // "tersambung" HANYA bila interface 172.19.0.1 benar-benar ada.
                 // Tanpa ini: API hidup + proxy hidup tapi default route masih via
                 // en0 = IP tak berubah (laporan utama).
-                if tunInterfaceUp() {
+                if await tunInterfaceUp() {
                     setConnected(local: false)
                     return
                 }
@@ -433,13 +441,27 @@ public final class ConnectionManager: ObservableObject {
     }
 
     /// TUN sing-box sudah naik? Cari interface utun dengan alamat 172.19.0.1.
-    private func tunInterfaceUp() -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/sbin/ifconfig")
-        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
-        do { try p.run(); p.waitUntilExit() } catch { return false }
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return out.contains("172.19.0.1")
+    ///
+    /// ASINKRON, dan itu bukan kosmetik: `Process.run()` + `waitUntilExit()`
+    /// adalah blocking I/O. Versi lama menjalankannya langsung di MainActor
+    /// (dipanggil watchdog tiap 5 detik dan di setiap verifikasi connect), jadi
+    /// seluruh UI ikut menunggu `ifconfig` selesai. Pekerjaan itu sekarang
+    /// dipindah ke queue latar; hasilnya tetap sama persis.
+    private func tunInterfaceUp() async -> Bool {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/sbin/ifconfig")
+                let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+                do { try p.run() } catch { cont.resume(returning: false); return }
+                // Baca pipe SEBELUM menunggu: output besar + waitUntilExit dulu
+                // = deadlock (pola yang sama dengan D61).
+                let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(),
+                                 encoding: .utf8) ?? ""
+                p.waitUntilExit()
+                cont.resume(returning: out.contains("172.19.0.1"))
+            }
+        }
     }
 
     private func handleConnectTimeout(id: UUID) {
@@ -544,22 +566,71 @@ public final class ConnectionManager: ObservableObject {
     public func startPathMonitor() {
         stopPathMonitor()
         let m = NWPathMonitor()
-        m.pathUpdateHandler = { path in
-            Task { @MainActor in
-                if path.status == .satisfied, self.autoReconnect,
-                   self.status == .connected, let n = self.lastNode {
-                    // Reconnect singkat saat jaringan berubah/wake.
-                    // Diimplementasi sebagai no-op aman bila helper menangani sendiri;
-                    // dicatat agar perilaku eksplisit.
-                    _ = n
-                }
+        // [weak self] WAJIB: NWPathMonitor menahan handler ini, dan handler
+        // menahan ConnectionManager. Tanpa weak, keduanya saling menahan
+        // selama monitor hidup (retain cycle).
+        m.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let satisfied = path.status == .satisfied
+                let changed = satisfied != self.lastPathSatisfied
+                self.lastPathSatisfied = satisfied
+                // Hanya transisi "jaringan kembali hidup" yang berarti.
+                // Reaksi ke putusnya jaringan tidak berguna: reconnect justru
+                // pasti gagal saat tidak ada jaringan.
+                guard changed, satisfied, self.autoReconnect,
+                      self.status == .connected else { return }
+                await self.revalidateAfterNetworkChange(reason: "path-changed")
             }
         }
         m.start(queue: .global())
         monitor = m
+        // Wake dari sleep: soket lama sering mati sementara proses core masih
+        // "hidup" menurut handle. Tanpa observer ini, README tentang
+        // "auto-reconnect setelah sleep/wake" tidak pernah benar-benar jalan.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.autoReconnect, self.status == .connected else { return }
+                await self.revalidateAfterNetworkChange(reason: "wake")
+            }
+        }
     }
 
-    public func stopPathMonitor() { monitor?.cancel(); monitor = nil }
+    public func stopPathMonitor() {
+        monitor?.cancel(); monitor = nil
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
+    }
+
+    /// Status path terakhir (untuk mendeteksi TRANSISI, bukan status saat ini).
+    private var lastPathSatisfied: Bool?
+    private var wakeObserver: NSObjectProtocol?
+
+    /// Setelah sleep atau ganti jaringan: putuskan apakah tunnel masih sehat.
+    ///
+    /// Sengaja TIDAK langsung reconnect. Setelah wake, data plane sering butuh
+    /// beberapa detik untuk pulih, dan memutus stream yang sebenarnya sehat
+    /// justru menciptakan putus yang tidak ada. Yang dilakukan: beri waktu,
+    /// cek berulang, dan hanya reconnect kalau Clash API (bukti nyata trafik
+    /// bisa lewat) benar-benar tidak menjawab.
+    private func revalidateAfterNetworkChange(reason: String) async {
+        guard status == .connected else { return }
+        for _ in 0..<2 {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard status == .connected else { return }
+            if await clashAPIHealthy() { return }
+        }
+        vpnLog.info("jaringan berubah (\(reason, privacy: .public)) dan clash API tidak menjawab — sambung ulang")
+        if startAutoReconnect(reason: reason) { return }
+        status = .error
+        errorMessage = L10n.string("error_core_stopped")
+        connectedSince = nil
+        stopStats()
+    }
 
     private func startStats() {
         stopStats()
@@ -637,7 +708,7 @@ public final class ConnectionManager: ObservableObject {
             // justru MENCIPTAKAN putus yang dikeluhkan user.
             if !Self.needsRestart(alive: false,
                                    apiHealthy: await clashAPIHealthy(),
-                                   tunUp: tunInterfaceUp()) {
+                                   tunUp: await tunInterfaceUp()) {
                 helperFailStrikes = HelperReachability()
                 vpnLog.info("tahan: XPC timeout tapi data plane sehat — tetap tersambung")
                 return
@@ -660,7 +731,7 @@ public final class ConnectionManager: ObservableObject {
             // stream yang sedang jalan tanpa alasan.
             if !Self.needsRestart(alive: false,
                                    apiHealthy: await clashAPIHealthy(),
-                                   tunUp: tunInterfaceUp()) {
+                                   tunUp: await tunInterfaceUp()) {
                 vpnLog.info("tahan: verdict core-mati tapi data plane sehat — tetap tersambung")
                 return
             }
@@ -757,7 +828,7 @@ public final class ConnectionManager: ObservableObject {
             // `verifyHelperCoreThenConnect` menggantung selamanya, dan
             // watchdog yang berjalan tiap 5 detik akan menumpuk satu
             // continuation menggantung baru setiap tick (D61).
-            let resumed = ResumeGuard(cont)
+            let resumed = ResumeGuard<(Bool, String, Bool)>(cont)
             DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
                 // Koneksi WAJIB ikut di-invalidasi di sini. Versi lama hanya
                 // me-resume tanpa invalidate: kalau reply-nya memang tidak
@@ -781,32 +852,6 @@ public final class ConnectionManager: ObservableObject {
                 conn.invalidate()
                 resumed.resume((running, msg, true))
             }
-        }
-    }
-
-    /// Penjaga "resume paling banyak sekali", thread-safe.
-    ///
-    /// Dua jalur di `helperCoreStatus` bersamaan selesai hampir
-    /// bersamaan (timeout + error handler). `withCheckedContinuation` yang
-    /// di-resume dua kali adalah FATAL ERROR di Swift, jadi penjaga ini wajib —
-    /// `if !done` biasa tidak cukup karena `done` dibaca-tulis dari beberapa
-    /// thread tanpa sinkronisasi.
-    private final class ResumeGuard {
-        typealias Value = (Bool, String, Bool)
-        private var done = false
-        private let lock = NSLock()
-        private let cont: CheckedContinuation<Value, Never>
-
-        init(_ cont: CheckedContinuation<Value, Never>) { self.cont = cont }
-
-        /// Resume dengan nilai — aman dipanggil dari thread mana pun, dan
-        /// hanya yang pertama benar-benar bekerja.
-        func resume(_ value: Value) {
-            lock.lock()
-            if done { lock.unlock(); return }
-            done = true
-            lock.unlock()
-            cont.resume(returning: value)
         }
     }
 
@@ -951,4 +996,32 @@ public struct HelperReachability {
 
     /// Cukup bukti untuk menyatakan helper hilang?
     public var presumedDead: Bool { consecutiveFailures >= Self.deathThreshold }
+}
+
+/// Penjaga "resume paling banyak sekali", thread-safe.
+///
+/// Dua jalur async bisa selesai hampir bersamaan (reply XPC + timer timeout).
+/// `withCheckedContinuation` yang di-resume dua kali adalah FATAL ERROR di
+/// Swift, jadi penjaga ini wajib — `if !done` biasa tidak cukup karena `done`
+/// dibaca-tulis dari beberapa thread tanpa sinkronisasi.
+///
+/// Generik karena dipakai untuk nilai yang berbeda (status core, versi helper,
+/// stop tanpa nilai). Satu implementasi, bukan tiga salinan yang masing-masing
+/// bisa lupa di-lock.
+final class ResumeGuard<Value> {
+    private var done = false
+    private let lock = NSLock()
+    private let cont: CheckedContinuation<Value, Never>
+
+    init(_ cont: CheckedContinuation<Value, Never>) { self.cont = cont }
+
+    /// Resume dengan nilai — aman dipanggil dari thread mana pun, dan
+    /// hanya yang pertama benar-benar bekerja.
+    func resume(_ value: Value) {
+        lock.lock()
+        if done { lock.unlock(); return }
+        done = true
+        lock.unlock()
+        cont.resume(returning: value)
+    }
 }

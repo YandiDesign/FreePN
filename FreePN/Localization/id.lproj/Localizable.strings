@@ -7,6 +7,7 @@
 "refresh_progress" = "Mengunduh tautan %1$d dari %2$d…";
 "refresh_cancel" = "Batalkan segarkan";
 "action_connect" = "Sambung";
+"action_copy_link" = "Salin share link";
 "action_delete" = "Hapus";
 "action_disconnect" = "Putus";
 "action_next" = "Lanjut";
@@ -146,7 +147,9 @@
 "latency_upper_bound_help" = "Bukan hasil pengukuran. Hysteria2 memakai UDP yang tidak punya handshake untuk diukur, jadi ini timeout probe — server hanya tidak melaporkan port tertutup.";
 "launch_login" = "Jalankan saat login";
 "licenses" = "Lisensi pihak ketiga";
+"mac_auto_target_hint" = "Interface yang dipilih di sini adalah target opsi MAC otomatis di Pengaturan.";
 "mac_hardware" = "Hardware";
+"mac_no_original" = "MAC asli interface ini belum pernah tercatat.";
 "mac_note_limit" = "Catatan: di macOS terbaru / Apple Silicon, ubah MAC Wi-Fi bisa dibatasi atau tidak konsisten, hilang setelah reboot, dan memutus jaringan sesaat. Fitur Private Wi-Fi Address macOS 15+ bisa berinteraksi.";
 "mac_random" = "Acak";
 "mac_restored" = "Dipulihkan.";
@@ -353,6 +356,8 @@
 "sort_click_help" = "Klik untuk urutkan berdasarkan kolom ini";
 "sort_toggle_help" = "Klik untuk membalik urutan";
 "resolving_countries_help" = "Mengisi kolom negara…";
+"reset_confirm_title" = "Hapus semua data server?";
+"reset_confirm_message" = "Semua server, hasil ping, favorit, dan pilihan aktif akan dihapus. Sumber langganan dan pengaturan tetap disimpan, jadi refresh berikutnya mengunduhnya lagi.";
 "ping_all_action" = "Ping Semua";
 "ping_running" = "Menguji %1$d dari %2$d server";
 

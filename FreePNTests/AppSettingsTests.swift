@@ -488,3 +488,118 @@ final class PingScopeFilterTests: XCTestCase {
         XCTAssertEqual(kept.count, 2)
     }
 }
+
+/// Interface target untuk opsi MAC otomatis (D-MAC) harus toleran versi lama.
+final class MACAutoTargetSettingsTests: XCTestCase {
+    private func decode(_ json: String) throws -> AppSettings {
+        try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+    }
+
+    /// `settings.json` lama tidak punya `macAutoInterface`.
+    func testLegacyJSONWithoutMACAutoInterfaceDecodes() throws {
+        let s = try decode("""
+        {"language":"id","showNodePort":false,"hideDeadNodes":true}
+        """)
+        XCTAssertEqual(s.macAutoInterface, "", "file lama = tanpa target, bukan gagal load")
+        XCTAssertFalse(s.showNodePort, "setting lain tidak boleh ikut ter-reset")
+        XCTAssertTrue(s.hideDeadNodes)
+    }
+
+    func testMACAutoInterfaceRoundTrips() throws {
+        var s = AppSettings()
+        s.macAutoInterface = "en1"
+        let data = try JSONEncoder().encode(s)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: data).macAutoInterface, "en1")
+    }
+}
+
+/// Daftar app/domain milik MODE tidak boleh ikut kosong saat sakelar split mati.
+///
+/// Ini regresi data-loss yang nyata: UI dulu memuat buffer dari `activeApps`
+/// (kosong saat sakelar mati), lalu menyimpannya kembali lewat
+/// `replaceActive` — menyalakan lagi sakelarnya cukup untuk menghapus daftar.
+final class SplitModeListTests: XCTestCase {
+    func testModeListsKeepStoredValuesWhenDisabled() {
+        var c = SplitTunnelConfig(mode: .exclusive,
+                                  inclusiveApps: ["/I.app"],
+                                  exclusiveApps: ["/E.app"],
+                                  isEnabled: false,
+                                  inclusiveDomains: ["i.example.com"],
+                                  exclusiveDomains: ["e.example.com"])
+        XCTAssertEqual(c.modeApps, ["/E.app"])
+        XCTAssertEqual(c.modeDomains, ["e.example.com"])
+        XCTAssertTrue(c.activeApps.isEmpty, "sakelar mati = tidak ada aturan aktif")
+        XCTAssertTrue(c.activeDomains.isEmpty)
+
+        c.isEnabled = true
+        XCTAssertEqual(c.activeApps, ["/E.app"])
+        XCTAssertEqual(c.activeDomains, ["e.example.com"])
+    }
+
+    func testModeListsFollowMode() {
+        let c = SplitTunnelConfig(mode: .inclusive,
+                                  inclusiveApps: ["/I.app"], exclusiveApps: ["/E.app"],
+                                  inclusiveDomains: ["i.example.com"],
+                                  exclusiveDomains: ["e.example.com"])
+        XCTAssertEqual(c.modeApps, ["/I.app"])
+        XCTAssertEqual(c.modeDomains, ["i.example.com"])
+    }
+}
+
+/// Hasil ping disimpan dan dimuat lagi; verdict kedaluwarsa dibuang.
+final class PingPersistenceTests: XCTestCase {
+    /// Murni: umur verdict dibatasi `AppState.pingTTL`.
+    func testExpiredVerdictsArePruned() {
+        let fresh = PingResult(nodeID: "a", webLatencyMs: 10, internetOK: true, at: Date())
+        let old = PingResult(nodeID: "b", webLatencyMs: 10, internetOK: true,
+                             at: Date().addingTimeInterval(-AppState.pingTTL - 1))
+        let pruned = AppState.prunedPing(["a": fresh, "b": old])
+        XCTAssertEqual(Set(pruned.keys), ["a"])
+    }
+
+    /// Round-trip nyata lewat disk: tulis ping.json dari satu AppState, buka
+    /// AppState kedua, dan verdict itu harus ada. Sebelumnya ping sama sekali
+    /// tidak dipersist, jadi setiap restart kehilangan semua hasil uji.
+    @MainActor
+    func testPingSurvivesRestart() async {
+        isolateStorage()
+        let first = AppState()
+        await first.waitForHydration()
+        first.ping["n1"] = PingResult(nodeID: "n1").applying(.ok(120))
+        first.persist(onlyPing: true)
+        let url = AppStorage.directory.appendingPathComponent("ping.json")
+        let deadline = Date().addingTimeInterval(5)
+        while !FileManager.default.fileExists(atPath: url.path), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+
+        let second = AppState()
+        await second.waitForHydration()
+        XCTAssertEqual(second.ping["n1"]?.webLatencyMs, 120)
+        XCTAssertEqual(second.ping["n1"]?.internetOK, true)
+    }
+}
+
+/// `ResumeGuard` harus benar-benar one-shot di bawah balapan thread.
+///
+/// Kalau guard-nya rusak, `CheckedContinuation` di-resume dua kali =
+/// FATAL ERROR dan seluruh proses test mati. Jadi test ini tidak bisa "gagal
+/// diam-diam": ia membuktikan kebalikannya.
+final class ResumeGuardTests: XCTestCase {
+    func testOnlyFirstResumeWinsUnderContention() async {
+        let value = await withCheckedContinuation { (cont: CheckedContinuation<Int, Never>) in
+            let guardOnce = ResumeGuard<Int>(cont)
+            let group = DispatchGroup()
+            for i in 0..<16 {
+                group.enter()
+                DispatchQueue.global().async {
+                    guardOnce.resume(i)
+                    group.leave()
+                }
+            }
+            group.wait()
+        }
+        XCTAssertTrue((0..<16).contains(value))
+    }
+}

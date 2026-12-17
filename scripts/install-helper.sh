@@ -46,15 +46,16 @@ fi
 
 [ "$(id -u)" = "0" ] || { echo "Harus root. Jalankan: sudo $0" >&2; exit 1; }
 
-HELPER_BIN=""
-for c in "build/Release/FreePNHelper" "build/Debug/FreePNHelper"; do
-  [ -x "$c" ] && HELPER_BIN="$c" && break
-done
-[ -n "$HELPER_BIN" ] || {
-  echo "FreePNHelper belum dibuild. Jalankan dulu:" >&2
+HELPER_BIN="build/Release/FreePNHelper"
+if [ ! -x "$HELPER_BIN" ]; then
+  echo "FreePNHelper Release belum dibuild. Jalankan dulu:" >&2
   echo "  xcodebuild -project FreePN.xcodeproj -target FreePNHelper -configuration Release -destination 'platform=macOS' ONLY_ACTIVE_ARCH=NO ARCHS='arm64 x86_64' build" >&2
+  # Build Debug SENGAJA tidak dipakai: helper Debug mempercayai SEMUA klien
+  # XPC (lihat main.swift), dan memasangnya sebagai root memberi siapa pun
+  # jalan menjalankan sing-box sebagai root / mengubah MAC / mematikan VPN.
+  echo "CATATAN: build Debug tidak diterima karena alasan keamanan." >&2
   exit 1
-}
+fi
 
 SINGBOX=""
 for c in "build/Release/FreePN.app/Contents/Resources/sing-box" "FreePN/Resources/sing-box"; do
@@ -95,9 +96,9 @@ cat > "$DAEMON_PLIST" <<EOF
 	<key>KeepAlive</key>
 	<false/>
 	<key>StandardOutPath</key>
-	<string>/tmp/freepn-helper.out.log</string>
+	<string>/var/log/freepn-helper.out.log</string>
 	<key>StandardErrorPath</key>
-	<string>/tmp/freepn-helper.err.log</string>
+	<string>/var/log/freepn-helper.err.log</string>
 </dict>
 </plist>
 EOF

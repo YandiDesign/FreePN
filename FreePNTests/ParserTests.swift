@@ -86,6 +86,28 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(r.unsupported, 1)
     }
 
+    /// REALITY mengimplikasikan TLS. Sebagian feed menulis `reality-opts:`
+    /// tanpa `tls: true`; tanpa penanganan ini node-nya jadi VLESS polos dan
+    /// pasti gagal connect.
+    func testClashRealityWithoutTLSFlagStillEnablesTLS() {
+        let yaml = """
+        proxies:
+          - name: R
+            type: vless
+            server: r.example.com
+            port: 443
+            uuid: u-123
+            reality-opts:
+              public-key: PK
+              short-id: ab
+        """
+        let out = ClashYAMLParser.parse(text: yaml, sourceID: "s")
+        XCTAssertEqual(out.nodes.count, 1)
+        XCTAssertEqual(out.nodes.first?.tls?.enabled, true,
+                       "reality-opts tanpa tls:true tetap harus TLS")
+        XCTAssertEqual(out.nodes.first?.tls?.realityPublicKey, "PK")
+    }
+
     // MARK: - VLESS + Hysteria2
 
     func testVlessRealityLink() {

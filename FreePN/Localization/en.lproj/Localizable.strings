@@ -7,6 +7,7 @@
 "refresh_progress" = "Trying link %1$d of %2$d…";
 "refresh_cancel" = "Cancel refresh";
 "action_connect" = "Connect";
+"action_copy_link" = "Copy share link";
 "action_delete" = "Delete";
 "action_disconnect" = "Disconnect";
 "action_next" = "Next";
@@ -146,7 +147,9 @@
 "latency_upper_bound_help" = "Not a real measurement. Hysteria2 uses UDP, which has no handshake to time, so this is the probe timeout — the server simply did not report a closed port.";
 "launch_login" = "Launch at login";
 "licenses" = "Third-party licenses";
+"mac_auto_target_hint" = "The interface selected here is the target for the automatic MAC options in Settings.";
 "mac_hardware" = "Hardware";
+"mac_no_original" = "No original MAC has been recorded for this interface yet.";
 "mac_note_limit" = "Note: on recent macOS / Apple Silicon, Wi-Fi MAC changes may be restricted or inconsistent, are lost after reboot, and briefly disconnect the network. macOS 15+ Private Wi-Fi Address may interact with this.";
 "mac_random" = "Randomize";
 "mac_restored" = "Restored.";
@@ -353,6 +356,8 @@
 "sort_click_help" = "Click to sort by this column";
 "sort_toggle_help" = "Click to reverse the sort order";
 "resolving_countries_help" = "Filling in the country column…";
+"reset_confirm_title" = "Delete all server data?";
+"reset_confirm_message" = "This removes every server, ping result, favorite and the current selection. Subscription sources and settings are kept, so a refresh downloads them again.";
 "ping_all_action" = "Ping All";
 "ping_running" = "Testing %1$d of %2$d servers";
 

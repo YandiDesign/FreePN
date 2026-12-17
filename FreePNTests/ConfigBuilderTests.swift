@@ -51,6 +51,33 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertTrue(ins.contains { ($0["type"] as? String) == "mixed" })
     }
 
+    /// ALPN yang diparse dari link (atau diisi lewat form manual) WAJIB sampai
+    /// ke config sing-box. Sebelumnya field itu hanya disimpan lalu dibuang
+    /// builder, jadi node yang servernya hanya menerima `h2` selalu gagal
+    /// tanpa penjelasan apa pun.
+    func testALPNIsWrittenToTLSConfig() throws {
+        let n = ProxyNode(name: "V", proto: .vless, host: "1.2.3.4", port: 443,
+                          credential: "uuid-1",
+                          tls: TLSOptions(enabled: true, sni: "s.example.com",
+                                          alpn: ["h2", "http/1.1"]),
+                          sourceID: "s")
+        let json = SingBoxConfigBuilder().configJSON(node: n, split: SplitTunnelConfig(), clashPort: 28909)
+        let o = try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+        let proxy = (o["outbounds"] as! [[String: Any]]).first { ($0["tag"] as? String) == "proxy" }!
+        let tls = proxy["tls"] as! [String: Any]
+        XCTAssertEqual(tls["alpn"] as? [String], ["h2", "http/1.1"])
+    }
+
+    /// Tanpa ALPN, key-nya tidak boleh muncul sama sekali (bukan array kosong) —
+    /// array kosong tetap ditafsirkan core sebagai "tawarkan nol protokol".
+    func testNoALPNKeyWhenUnset() throws {
+        let json = SingBoxConfigBuilder().configJSON(node: node(), split: SplitTunnelConfig(), clashPort: 28909)
+        let o = try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+        let proxy = (o["outbounds"] as! [[String: Any]]).first { ($0["tag"] as? String) == "proxy" }!
+        let tls = proxy["tls"] as! [String: Any]
+        XCTAssertNil(tls["alpn"])
+    }
+
     func testTunStrictRouteAndAutoInterface() throws {
         let b = SingBoxConfigBuilder()
         let json = b.configJSON(node: node(), split: SplitTunnelConfig(), clashPort: 28909, mixedPort: 28108)

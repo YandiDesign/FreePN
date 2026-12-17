@@ -9,7 +9,9 @@ struct OnboardingView: View {
     @State private var installing = false
     @State private var installMessage = ""
 
-    private let totalSteps = 2
+    /// Tiga layar: sambutan, helper, selesai. Dulu 2, padahal isinya tiga —
+    /// layar terakhir menampilkan "Langkah 3/2".
+    private let totalSteps = 3
 
     var body: some View {
         VStack(spacing: 0) {
@@ -149,7 +151,7 @@ struct OnboardingView: View {
                     .buttonStyle(GhostButtonStyle())
             }
             Spacer(minLength: 0)
-            if step < totalSteps {
+            if step < totalSteps - 1 {
                 Button("action_next") { step += 1 }
                     .buttonStyle(PrimaryButtonStyle())
             } else {
