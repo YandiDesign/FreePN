@@ -1062,3 +1062,33 @@ final class AppStateBridgeTests: XCTestCase {
         XCTAssertNil(AppStateBridge.current, "weak: jembatan tidak boleh menahan AppState")
     }
 }
+
+/// Pencarian juga menemukan server lewat catatan/tag yang ditulis user.
+final class NoteSearchTests: XCTestCase {
+    @MainActor
+    func testSearchMatchesNoteAndTag() {
+        let cat = ServerCatalog()
+        cat.nodes = [
+            ProxyNode(id: "a", name: "Alpha", proto: .trojan, host: "1.1.1.1", port: 443, credential: "c"),
+            ProxyNode(id: "b", name: "Beta", proto: .vmess, host: "2.2.2.2", port: 443, credential: "c"),
+        ]
+        cat.noteSearch = ["b": "kantor #kerja"]
+        cat.searchText = "kantor"
+        XCTAssertEqual(cat.filteredNodes.map(\.id), ["b"])
+        cat.searchText = "#kerja"
+        XCTAssertEqual(cat.filteredNodes.map(\.id), ["b"])
+        cat.searchText = "alpha"
+        XCTAssertEqual(cat.filteredNodes.map(\.id), ["a"],
+                       "pencarian nama tetap bekerja seperti sebelumnya")
+    }
+
+    @MainActor
+    func testAppStateMirrorsNotesIntoSearch() {
+        isolateStorage()
+        let state = AppState()
+        state.setNote(id: "n1", note: "Kantor", tags: ["Kerja"])
+        XCTAssertEqual(state.catalog.noteSearch["n1"], "kantor #kerja")
+        state.setNote(id: "n1", note: "", tags: [])
+        XCTAssertNil(state.catalog.noteSearch["n1"])
+    }
+}

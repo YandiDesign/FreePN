@@ -185,7 +185,7 @@ sudo ./scripts/install-helper.sh --uninstall   # copot
 > [!NOTE]
 > Pasang ulang helper setelah binary helper berubah. Kalau Connect melaporkan "helper unavailable", pasang lagi atau cek `launchctl print system/com.freepn.helper`.
 
-**Jalankan test** (624 unit test / 35 file: parser, config builder, validasi `sing-box check` sungguhan, keputusan split-tunnel, kejujuran ping, paritas lokalisasi, keamanan helper):
+**Jalankan test** (626 unit test / 35 file: parser, config builder, validasi `sing-box check` sungguhan, keputusan split-tunnel, kejujuran ping, paritas lokalisasi, keamanan helper):
 
 ```bash
 xcodebuild -project FreePN.xcodeproj -scheme FreePN -destination 'platform=macOS' test
@@ -218,7 +218,7 @@ FreePN/                   Sumber aplikasi
   Vendor/DotMap/          renderer peta titik-titik MIT (vendored)
 FreePNHelper/             daemon XPC root (jalankan core, MAC spoofing)
 Shared/                   protokol XPC, logika split-tunnel, validator
-FreePNTests/              35 file test / 624 test
+FreePNTests/              35 file test / 626 test
 scripts/                  build-core · run-local · install-helper · make-dmg · notarize · geoip
 DECISIONS.md              catatan rekayasa — 98 keputusan terdokumentasi
 LICENSES/                 lisensi pihak ketiga dan atribusi

@@ -122,7 +122,16 @@ public final class AppState: ObservableObject {
         }
     }
     /// Catatan & tag per node (kunci = `ProxyNode.id`). Lihat `NodeNote`.
-    @Published public var nodeNotes: [String: NodeNote] = [:]
+    @Published public var nodeNotes: [String: NodeNote] = [:] {
+        didSet {
+            // Haystack pencarian (catatan + tag) untuk katalog: pola cermin
+            // yang sama dengan `favorites`/`hideDeadNodes`. Tanpa ini, user
+            // tidak bisa menemukan server lewat tag yang ia tulis sendiri.
+            catalog.noteSearch = nodeNotes.mapValues {
+                ([$0.note] + $0.tags.map { "#\($0)" }).joined(separator: " ").lowercased()
+            }
+        }
+    }
 
     /// State Split Tunneling: konfigurasi, profil, dan riwayat perubahan.
     ///
@@ -180,8 +189,9 @@ public final class AppState: ObservableObject {
     @Published public var hasOnboarded: Bool = false
     /// Riwayat perubahan alamat MAC (terbaru dulu, dibatasi `macHistoryLimit`).
     @Published public var macHistory: [MACHistoryEntry] = []
-    /// True selama pengayaan negara (resolusi DNS untuk host domain) berjalan.
-    @Published public var isEnrichingCountries = false
+    /// True selama pengayaan negara berjalan. Dimiliki katalog (D117);
+    /// diteruskan di sini supaya view tidak perlu tahu pemiliknya.
+    public var isEnrichingCountries: Bool { catalog.isEnrichingCountries }
 
     public let connection = ConnectionManager()
     public let health = HealthChecker()

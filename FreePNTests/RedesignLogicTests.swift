@@ -702,12 +702,12 @@ final class RedesignLogicTests: XCTestCase {
             ProxyNode(name: "f", proto: .vmess, host: "",
                       port: 443, credential: "u")
         ]
-        let domains = AppState.pendingHostsNeedingCountry(in: nodes, limit: 100,
+        let domains = ServerCatalog.pendingHostsNeedingCountry(in: nodes, limit: 100,
                                                           domainsOnly: true)
         XCTAssertEqual(Array(domains.keys), ["example-one.com"],
                        "domain harus unik, lowercase, dan yang sudah bersandi dikeluarkan")
 
-        let literals = AppState.pendingHostsNeedingCountry(in: nodes, limit: 100,
+        let literals = ServerCatalog.pendingHostsNeedingCountry(in: nodes, limit: 100,
                                                            domainsOnly: false)
         XCTAssertEqual(Array(literals.keys).sorted(), ["1.2.3.4", "5.6.7.8"],
                        "host kosong harus diabaikan; literal host terpisah dari domain")
@@ -723,9 +723,9 @@ final class RedesignLogicTests: XCTestCase {
             ProxyNode(name: "n\($0)", proto: .vmess, host: "host\($0).example",
                       port: 443, credential: "u")
         }
-        XCTAssertEqual(AppState.pendingHostsNeedingCountry(in: nodes, limit: 10,
+        XCTAssertEqual(ServerCatalog.pendingHostsNeedingCountry(in: nodes, limit: 10,
                                                            domainsOnly: true).count, 10)
-        XCTAssertEqual(AppState.pendingHostsNeedingCountry(in: nodes, limit: 10_000,
+        XCTAssertEqual(ServerCatalog.pendingHostsNeedingCountry(in: nodes, limit: 10_000,
                                                            domainsOnly: true).count, 50)
     }
 
@@ -767,7 +767,7 @@ final class RedesignLogicTests: XCTestCase {
             nodes.append(ProxyNode(name: "cn", proto: .vmess, host: host,
                                    port: 443, credential: "u"))
         }
-        let changed = AppState.applyLiteralCountries(to: &nodes)
+        let changed = ServerCatalog.applyLiteralCountries(to: &nodes)
         XCTAssertTrue(changed)
         XCTAssertEqual(nodes.filter { $0.countryCode == expected }.count, 50,
                        "semua host yang punya lokasi harus terisi, bukan hanya yang duluan")
@@ -781,10 +781,10 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertTrue(GeoIP.load())
         var nodes = [ProxyNode(name: "cn", proto: .vmess, host: "39.103.165.178",
                                port: 443, credential: "u")]
-        XCTAssertTrue(AppState.applyLiteralCountries(to: &nodes))
+        XCTAssertTrue(ServerCatalog.applyLiteralCountries(to: &nodes))
         let after = nodes[0].countryCode
         XCTAssertNotNil(after)
-        XCTAssertFalse(AppState.applyLiteralCountries(to: &nodes),
+        XCTAssertFalse(ServerCatalog.applyLiteralCountries(to: &nodes),
                        "pass kedua tidak boleh menimpa negara yang sudah ada")
         XCTAssertEqual(nodes[0].countryCode, after)
     }

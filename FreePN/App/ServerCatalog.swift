@@ -44,8 +44,15 @@ public final class ServerCatalog: ObservableObject {
     /// daftar yang ditampilkan, bukan sesuatu yang dihitung view.
     public var favoriteIDs: Set<String> = [] { didSet { invalidateDerived() } }
 
+    /// Cermin teks pencarian dari catatan & tag tiap node (id -> haystack
+    /// lowercase). Disimpan AppState; katalog hanya memakainya untuk mencari.
+    public var noteSearch: [String: String] = [:] { didSet { invalidateDerived() } }
+
     /// Hanya tampilkan server favorit.
     @Published public var favoritesOnly: Bool = false { didSet { invalidateDerived() } }
+
+    /// True selama pengayaan negara (resolusi DNS untuk host domain) berjalan.
+    @Published public var isEnrichingCountries = false
 
     // MARK: - Index & cache turunan
     //
@@ -71,6 +78,137 @@ public final class ServerCatalog: ObservableObject {
 
     /// Berapa node yang tampil di pratinjau "Available Servers".
     public static let previewCount = 5
+}
+
+extension ServerCatalog {
+    /// Isi negara untuk node yang belum punya. `true` = ada perubahan, dan
+    /// pemanggil (`AppState`) yang menyimpan ke disk.
+    ///
+    /// D117: dipindah dari alur refresh ke sini karena yang diubah adalah DATA
+    /// SERVER, bukan jadwal refresh. Satu-satunya alasan ia dulu menempel di
+    /// refresh adalah karena refresh yang memicunya.
+    @discardableResult
+    public func enrichCountries(limit: Int = 1_500, budget: TimeInterval = 45) async -> Bool {
+        guard !isEnrichingCountries else { return false }
+        isEnrichingCountries = true
+        defer { isEnrichingCountries = false }
+        let deadline = Date().addingTimeInterval(budget)
+        var changedAny = false
+
+        // Putaran 1 — host IP literal: binary search murni, tanpa jaringan.
+        //
+        // Sekali jalan atas semua node, tanpa `limit` dan tanpa perulangan.
+        // Batas tidak berguna di sini: kerja ini gratis (~22 langkah per
+        // lookup di atas mmap), dan yang penting justru MENUTUP semua target:
+        // host yang memang tidak punya lokasi tidak boleh memenuhi kuota tiap
+        // putaran dan menahan host lain yang sebenarnya punya negara.
+        //
+        // Ditulis ke SALINAN lalu dipasang SEKALI: `nodes[i].countryCode = cc`
+        // pada array @Published memicu didSet per elemen, dan didSet membangun
+        // ulang indeks 16.000 node. Untuk ribuan host itu O(n²) di main thread.
+        var copy = nodes
+        if Self.applyLiteralCountries(to: &copy) {
+            nodes = copy
+            changedAny = true
+        }
+
+        // Putaran 2+ — host domain, per batch, sampai habis atau kehabisan waktu.
+        while Date() < deadline {
+            let domains = Self.pendingHostsNeedingCountry(in: nodes, limit: limit, domainsOnly: true)
+            guard !domains.isEmpty else { break }
+
+            var resolved: [String: String] = [:]
+            let hosts = Array(domains.values)
+            var cursor = 0
+            // 24 sekaligus. Host-nya milik user sendiri, jadi bebannya kecil,
+            // tapi tetap perlu dibatasi supaya resolver sistem tidak kewalahan.
+            let batch = 24
+            while cursor < hosts.count, Date() < deadline {
+                let end = min(cursor + batch, hosts.count)
+                let chunk = hosts[cursor..<end]
+                cursor = end
+                await withTaskGroup(of: (String, String?).self) { group in
+                    for h in chunk {
+                        group.addTask { (h, await GeoIPResolver.resolveCountry(host: h)) }
+                    }
+                    for await (host, cc) in group {
+                        if let cc, !cc.isEmpty { resolved[host] = cc }
+                    }
+                }
+                // Terapkan tiap batch, bukan menunggu sampai akhir: user
+                // melihat kolom Country terisi perlahan, bukan meledak sekaligus.
+                if applyResolved(resolved) { changedAny = true }
+                resolved.removeAll()
+            }
+            // Habis waktu dengan sisa host: berhenti. Hasil yang sudah
+            // tersimpan, sisanya dilanjutkan refresh berikutnya.
+            if cursor < hosts.count { break }
+        }
+        return changedAny
+    }
+
+    /// Isi negara untuk semua node berhost IP literal, sekali jalan.
+    ///
+    /// Tanpa `limit` dan tanpa perulangan, disengaja. Versi pertama memakai
+    /// kuota per putaran, dan itu **salah**: host yang memang tidak punya
+    /// lokasi (IP privat, ruang tanpa data) tidak pernah keluar dari daftar
+    /// target, jadi mereka memenuhi kuota setiap putaran sementara host yang
+    /// benar-benar punya negara di urutan berikutnya tidak pernah ikut
+    /// diperiksa. Di data asli itu berarti 6.438 dari 8.213 node terisi —
+    /// dan tidak ada yang memberi tahu user.
+    ///
+    /// Murni & nonisolated supaya bisa diuji.
+    @discardableResult
+    nonisolated static func applyLiteralCountries(to nodes: inout [ProxyNode]) -> Bool {
+        var changed = false
+        for i in nodes.indices where (nodes[i].countryCode ?? "").isEmpty {
+            let host = nodes[i].host
+            guard GeoIP.isIPLiteral(host), let cc = GeoIP.countryCode(for: host) else { continue }
+            nodes[i].countryCode = cc
+            changed = true
+        }
+        return changed
+    }
+
+    /// Terapkan peta host → negara ke daftar node. True kalau ada yang berubah.
+    ///
+    /// Menulis ke salinan lalu memasangnya sekali: satu didSet, bukan satu per
+    /// node yang cocok.
+    func applyResolved(_ resolved: [String: String]) -> Bool {
+        guard !resolved.isEmpty else { return false }
+        var copy = nodes
+        var changed = false
+        for i in copy.indices {
+            if let cc = resolved[copy[i].host.lowercased()], copy[i].countryCode != cc {
+                copy[i].countryCode = cc
+                changed = true
+            }
+        }
+        if changed { nodes = copy }
+        return changed
+    }
+
+    /// Host unik yang belum punya negara — target pengayaan.
+    ///
+    /// `domainsOnly` memisahkan dua kelompok: literal Host diselesaikan tanpa
+    /// jaringan, domain butuh DNS. Murni & nonisolated supaya bisa diuji.
+    nonisolated static func pendingHostsNeedingCountry(in nodes: [ProxyNode],
+                                                     limit: Int,
+                                                     domainsOnly: Bool) -> [String: String] {
+        var seen = Set<String>()
+        var out: [String: String] = [:]
+        for n in nodes {
+            guard (n.countryCode ?? "").isEmpty else { continue }
+            let h = n.host.lowercased()
+            guard !h.isEmpty, !seen.contains(h) else { continue }
+            let isDomain = !GeoIP.isIPLiteral(h)
+            guard isDomain == domainsOnly else { continue }
+            seen.insert(h)
+            out[h] = n.host
+            if out.count >= limit { break }
+        }
+        return out
+    }
 }
 
 
@@ -185,11 +323,18 @@ extension ServerCatalog {
                                                search: String,
                                                proto: NodeProtocol?,
                                                source: String?,
-                                               country: String? = nil) -> [ProxyNode] {
+                                               country: String? = nil,
+                                               notes: [String: String] = [:]) -> [ProxyNode] {
         var list = nodes
         if !search.isEmpty {
             let q = search.lowercased()
-            list = list.filter { $0.name.lowercased().contains(q) || $0.host.lowercased().contains(q) }
+            // Pencarian juga menyentuh catatan & tag (haystack sudah
+            // lowercase): user yang menandai "rumah" berharap menemukannya
+            // dengan mengetik "rumah".
+            list = list.filter {
+                $0.name.lowercased().contains(q) || $0.host.lowercased().contains(q)
+                    || (notes[$0.id]?.contains(q) ?? false)
+            }
         }
         if let proto { list = list.filter { $0.proto == proto } }
         if let source { list = list.filter { $0.sourceID == source } }
@@ -245,7 +390,7 @@ extension ServerCatalog {
     func computeFilteredNodes() {
         var list = Self.applyFilters(nodes: nodes, search: searchText,
                                      proto: protoFilter, source: activeSourceFilter,
-                                     country: countryFilter)
+                                     country: countryFilter, notes: noteSearch)
         if favoritesOnly {
             list = list.filter { favoriteIDs.contains($0.id) }
         }

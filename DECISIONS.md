@@ -6129,3 +6129,32 @@ berisi akun yang dipakai berulang kali.
 di dalam app hasil build memuat ketiga intent beserta frasanya (Xcode
 mengekstraknya otomatis). Satu test unit untuk sifat `weak` jembatan.
 Menjalankan Shortcuts-nya sendiri tidak bisa dilakukan di lingkungan ini.
+
+## D117 — Pengayaan negara pindah ke katalog; pencarian mencakup catatan/tag
+
+**Latar.** `enrichCountries` menempel di alur refresh, padahal yang ia ubah
+adalah DATA SERVER (negara tiap node), bukan jadwal refresh. Satu-satunya
+alasan ia ada di sana adalah karena refresh yang memicunya.
+
+**Keputusan.**
+
+- `ServerCatalog.enrichCountries(limit:budget:)` mengembalikan `Bool` ("ada
+  perubahan"); `AppState.enrichCountries` yang menyimpan (`persist`).
+  `isEnrichingCountries` ikut pindah; view tetap membacanya lewat forwarding.
+- Fungsi pembantunya (`applyLiteralCountries`, `pendingHostsNeedingCountry`,
+  `applyResolved`) ikut pindah.
+- **Sekalian memperbaiki biaya tulis.** Kedua fungsi penerap dulu menulis
+  `nodes[i].x = y` langsung. Pada array `@Published`, tiap penulisan memicu
+  didSet -> `rebuildNodeIndex()` atas 16.000 node. Untuk ribuan host itu O(n^2)
+  di main thread. Sekarang: tulis ke salinan, pasang SEKALI.
+- **Pencarian** kini juga mencocokkan catatan & tag: `AppState.nodeNotes.didSet`
+  mencerminkan haystack lowercase ke `ServerCatalog.noteSearch` (pola yang sama
+  dengan `favorites`/`hideDeadNodes`), dan `applyFilters` menerimanya sebagai
+  parameter opsional.
+- Sisa orkestrasi refresh (TaskGroup unduhan, status per sumber, generation
+  batal) SENGAJA tetap di AppState: itu koordinasi lintas katalog, sumber, dan
+  persistensi, bukan state milik satu domain. Menjadikannya "store" hanya
+  menambah back-reference tanpa memisahkan tanggung jawab.
+
+**Verifikasi.** 626 test lulus (2 baru untuk pencarian catatan/tag), build
+sukses.
