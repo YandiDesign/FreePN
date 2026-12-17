@@ -5911,6 +5911,8 @@ XPC langsung), dan penanganan error tetap per panggilan.
 
 ## D108 — Kenapa pemecahan AppState ke beberapa STORE belum dikerjakan
 
+> Diperbarui: `ServerCatalog` akhirnya diekstrak lewat jalur yang dijelaskan di D109.
+
 Berkasnya sudah dipecah (D104), tapi kepemilikan state-nya belum. Setelah
 merancangnya secara konkret, ada dua penghalang nyata:
 
@@ -5931,3 +5933,40 @@ Keduanya bukan perbaikan kecil: perlu verifikasi layar per layar di GUI, yang
 tidak bisa dilakukan di sini. Yang sudah dikerjakan: pemecahan berkas (D104),
 pembersihan sisa temuan (D106), dan reuse koneksi XPC (D107). Store split tetap
 di roadmap.
+
+## D109 — `ServerCatalog`: data core keluar dari AppState
+
+**Latar.** D108 menjelaskan dua penghalang: value store di dalam `@Published`
+tidak bisa menyimpan cache, dan reference store memaksa view berganti sumber
+observasi. Keduanya dijawab dengan satu kombinasi:
+
+- `ServerCatalog` adalah **reference type** (`ObservableObject`) milik
+  `AppState` (`let catalog`) yang memegang node, sumber, hasil ping,
+  filter/urutan/pilihan, indeks, dan SELURUH cache turunan. Karena class,
+  mengisi cache saat body mengevaluasi tidak memicu publish apa pun.
+- `AppState` TETAP satu-satunya object yang dipegang view. Properti lama
+  (`nodes`, `ping`, `searchText`, `sort`, …) menjadi getter/setter yang
+  meneruskan ke katalog, dan `catalog.objectWillChange` di-relay lewat jalur
+  yang sudah terbukti dipakai `health`/`probe`. Jadi **tidak ada satu view pun
+  yang berubah**, dan perilaku invalidasi sama persis dengan sebelumnya.
+- Invalidation sekarang terjadi DI DALAM katalog: `nodes`, `sources`, `ping`,
+  filter, urutan, pilihan, dan cermin `hideDeadNodes` masing-masing
+  membuang cache turunannya sendiri. `AppState` hanya menyalin
+  `settings.hideDeadNodes` ke katalog.
+- Fungsi murni (`applyFilters`, `pingTargets`, `isUsable`, `topByLatency`,
+  `quickConnectChoice`, `failoverChoice`, `rangeSelection`) pindah ke
+  `ServerCatalog` beserta test-nya.
+
+**Hasil.** `AppState.swift` 1.058 -> 756 baris; `ServerCatalog.swift` 386
+baris dan bisa diuji sendiri tanpa AppState, disk, atau XPC.
+
+**Yang TIDAK dipindah, dan alasannya.** `favorites`, `settings`, `split`,
+dan `macHistory` tetap di AppState: `favorites` disimpan terpisah dan tidak
+memengaruhi turunan; `settings`/`split` dibaca hampir semua subsistem lain dan
+memindahkannya hanya menambah jalur sinkronisasi. Ping run bookkeeping
+(progres, log, ringkasan) juga tetap: memindahkannya butuh pemisahan
+`@Published` yang berbeda-beda per field agar invalidation tetap selektif.
+
+**Verifikasi.** Build + seluruh test suite lulus, termasuk test baru yang
+memakai `ServerCatalog` langsung (filter, pembuangan cache saat ping berubah,
+"sembunyikan mati", pilihan, dan arah urut).

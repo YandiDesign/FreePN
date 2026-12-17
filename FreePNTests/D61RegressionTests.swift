@@ -222,8 +222,8 @@ final class D61RegressionTests: XCTestCase {
         for (i, n) in nodes.enumerated() where i % 11 == 0 && i > 0 {
             ping[n.id] = PingResult(nodeID: n.id, webLatencyMs: nil, internetOK: false)
         }
-        let full = AppState.topByLatency(nodes, ping: ping, count: Int.max)
-        let top5 = AppState.topByLatency(nodes, ping: ping, count: 5)
+        let full = ServerCatalog.topByLatency(nodes, ping: ping, count: Int.max)
+        let top5 = ServerCatalog.topByLatency(nodes, ping: ping, count: 5)
         XCTAssertEqual(top5.map(\.id), Array(full.prefix(5)).map(\.id))
         XCTAssertEqual(top5.count, 5)
     }

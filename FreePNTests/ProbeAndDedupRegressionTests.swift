@@ -260,7 +260,7 @@ final class PingTargetScopeTests: XCTestCase {
     /// Akibatnya vonis yang salah tidak pernah bisa dikoreksi.
     func testTargetsIgnoreTheDeadNodeFilter() {
         let nodes = [node("a"), node("b")]
-        XCTAssertEqual(AppState.pingTargets(nodes: nodes, search: "", proto: nil, source: nil).count, 2)
+        XCTAssertEqual(ServerCatalog.pingTargets(nodes: nodes, search: "", proto: nil, source: nil).count, 2)
     }
 
     /// Filter yang benar-benar ada MENGATUR sasaran — kalau tidak, satu klik
@@ -270,9 +270,9 @@ final class PingTargetScopeTests: XCTestCase {
                                port: 443, credential: "c", sourceID: "s1"),
                      ProxyNode(id: "b", name: "US Node", proto: .trojan, host: "5.6.7.8",
                                port: 443, credential: "c", sourceID: "s2")]
-        XCTAssertEqual(AppState.pingTargets(nodes: nodes, search: "sg", proto: nil,
+        XCTAssertEqual(ServerCatalog.pingTargets(nodes: nodes, search: "sg", proto: nil,
                                             source: nil).map(\.id), ["a"])
-        XCTAssertEqual(AppState.pingTargets(nodes: nodes, search: "", proto: nil,
+        XCTAssertEqual(ServerCatalog.pingTargets(nodes: nodes, search: "", proto: nil,
                                             source: "s2").map(\.id), ["b"])
     }
 }

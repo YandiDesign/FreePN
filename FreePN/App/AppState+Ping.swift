@@ -139,7 +139,7 @@ extension AppState {
         // itu yang diuji — bukan seluruh daftar. Fallback ke `nodes` dulu ada
         // di sini dan itu salah: filter yang tidak kecocokannya akan memicu
         // ping ke ribuan server.
-        let targets = Self.pingTargets(nodes: nodes, search: searchText,
+        let targets = ServerCatalog.pingTargets(nodes: nodes, search: searchText,
                                        proto: protoFilter, source: activeSourceFilter)
         guard !targets.isEmpty else {
             pingNotice = L10n.string("ping_no_target")

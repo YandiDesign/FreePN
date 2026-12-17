@@ -773,14 +773,14 @@ struct ConnectView: View {
     /// jadi kalau hanya dibandingkan per angka, keduanya seri dan
     /// urutannya jatuh ke nama — server mati bisa muncul mendahului server
     /// yang belum pernah diuji. Itu kebalikan dari cara app memilih node.
-    /// Versi PENUH dari `AppState.topByLatency` — mengurutkan seluruh daftar.
+    /// Versi PENUH dari `ServerCatalog.topByLatency` — mengurutkan seluruh daftar.
     ///
     /// Hanya dipakai test. Jalur produksi memakai `topByLatency`, yang tidak
     /// melakukan sort penuh karena yang dibutuhkan cuma 5 elemen teratas.
     /// Keduanya harus sepakat soal urutan — `testByLatencyMatchesTopByLatency`
     /// yang mengunci itu.
     static func byLatency(_ nodes: [ProxyNode], ping: [String: PingResult]) -> [ProxyNode] {
-        AppState.topByLatency(nodes, ping: ping, count: Int.max)
+        ServerCatalog.topByLatency(nodes, ping: ping, count: Int.max)
     }
 
     /// Latensi terbaik di antara sekumpulan node — pembagi kolom Load.

@@ -69,7 +69,7 @@ final class FastPingHonestyTests: XCTestCase {
         var ping: [String: PingResult] = [:]
         ping["a"] = PingResult(nodeID: "a").applying(ServerPingOutcome.aliveUpperBound(40))
         ping["b"] = PingResult(nodeID: "b").applying(ServerPingOutcome.replied(900))
-        let picked = AppState.quickConnectChoice(among: nodes, ping: ping)
+        let picked = ServerCatalog.quickConnectChoice(among: nodes, ping: ping)
         XCTAssertEqual(picked?.id, "b",
                        "node terukur sungguhan harus mengalahkan port-terbuka yang lebih cepat")
     }
@@ -80,7 +80,7 @@ final class FastPingHonestyTests: XCTestCase {
     func testPortOpenNodeIsStillSelectableWhenNothingIsVerified() {
         let nodes = [node("a")]
         let ping = ["a": PingResult(nodeID: "a").applying(ServerPingOutcome.aliveUpperBound(40))]
-        XCTAssertEqual(AppState.quickConnectChoice(among: nodes, ping: ping)?.id, "a")
+        XCTAssertEqual(ServerCatalog.quickConnectChoice(among: nodes, ping: ping)?.id, "a")
     }
 
     // MARK: - Top by latency
@@ -94,7 +94,7 @@ final class FastPingHonestyTests: XCTestCase {
             "port": PingResult(nodeID: "port").applying(ServerPingOutcome.aliveUpperBound(40)),
             "real": PingResult(nodeID: "real").applying(ServerPingOutcome.replied(300))
         ]
-        let top = AppState.topByLatency(nodes, ping: ping, count: 2)
+        let top = ServerCatalog.topByLatency(nodes, ping: ping, count: 2)
         XCTAssertEqual(top.map(\.id), ["real", "port"],
                        "node terukur harus mendahului yang cuma port terbuka, walau lebih lambat")
     }
@@ -105,7 +105,7 @@ final class FastPingHonestyTests: XCTestCase {
             "dead": PingResult(nodeID: "dead").applying(ServerPingOutcome.dead),
             "real": PingResult(nodeID: "real").applying(ServerPingOutcome.replied(300))
         ]
-        XCTAssertEqual(AppState.topByLatency(nodes, ping: ping, count: 2).map(\.id),
+        XCTAssertEqual(ServerCatalog.topByLatency(nodes, ping: ping, count: 2).map(\.id),
                        ["real", "dead"])
     }
 
@@ -116,7 +116,7 @@ final class FastPingHonestyTests: XCTestCase {
         let ping: [String: PingResult] = [
             "port": PingResult(nodeID: "port").applying(ServerPingOutcome.aliveUpperBound(400))
         ]
-        XCTAssertEqual(AppState.topByLatency(nodes, ping: ping, count: 2).map(\.id),
+        XCTAssertEqual(ServerCatalog.topByLatency(nodes, ping: ping, count: 2).map(\.id),
                        ["port", "none"])
     }
 }

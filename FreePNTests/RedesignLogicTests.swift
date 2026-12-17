@@ -944,9 +944,9 @@ final class RedesignLogicTests: XCTestCase {
     /// Inti dropdown sumber: memilih satu sumber harus benar-benar menyaring.
     func testSourceFilterNarrowsToOneFeed() {
         let nodes = [node("a", src: "s1"), node("b", src: "s2"), node("c", src: "s1")]
-        let only = AppState.applyFilters(nodes: nodes, search: "", proto: nil, source: "s2")
+        let only = ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil, source: "s2")
         XCTAssertEqual(only.map { $0.name }, ["b"])
-        let all = AppState.applyFilters(nodes: nodes, search: "", proto: nil, source: nil)
+        let all = ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil, source: nil)
         XCTAssertEqual(all.count, 3)
     }
 
@@ -1024,7 +1024,7 @@ final class RedesignLogicTests: XCTestCase {
                      node("sg2", src: "s1", cc: "SG", proto: .trojan),
                      node("de", src: "s1", cc: "DE", proto: .vmess),
                      node("sg3", src: "s2", cc: "SG", proto: .vmess)]
-        let out = AppState.applyFilters(nodes: nodes, search: "sg",
+        let out = ServerCatalog.applyFilters(nodes: nodes, search: "sg",
                                         proto: .vmess, source: "s1")
         XCTAssertEqual(out.map { $0.name }, ["sg"])
     }

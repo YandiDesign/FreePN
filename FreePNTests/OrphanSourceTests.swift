@@ -82,11 +82,11 @@ final class LiveSourceFilterTests: XCTestCase {
             ProxyNode(id: "b", name: "B", proto: .trojan, host: "2.2.2.2", port: 443,
                       credential: "c", sourceID: "s2")
         ]
-        XCTAssertEqual(AppState.applyFilters(nodes: nodes, search: "", proto: nil,
+        XCTAssertEqual(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil,
                                              source: "s1").map(\.id), ["a"])
-        XCTAssertEqual(AppState.applyFilters(nodes: nodes, search: "", proto: nil,
+        XCTAssertEqual(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil,
                                              source: "s2").map(\.id), ["b"])
-        XCTAssertTrue(AppState.applyFilters(nodes: nodes, search: "", proto: nil,
+        XCTAssertTrue(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil,
                                             source: "tidak-ada").isEmpty)
     }
 

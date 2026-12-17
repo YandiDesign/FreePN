@@ -335,31 +335,31 @@ final class PingVerdictRoutingTests: XCTestCase {
 
     /// "Sembunyikan yang mati" hanya boleh menyembunyikan yang TERBUKTI mati.
     func testHideDeadKeepsUntestedNodes() {
-        XCTAssertTrue(AppState.isUsable(nil), "belum diuji bukan berarti mati")
-        XCTAssertTrue(AppState.isUsable(PingResult(nodeID: "x")), "entry tanpa verdict = belum diuji")
-        XCTAssertTrue(AppState.isUsable(PingResult(nodeID: "x").applying(.ok(120))))
-        XCTAssertFalse(AppState.isUsable(PingResult(nodeID: "x").applying(.noInternet)))
+        XCTAssertTrue(ServerCatalog.isUsable(nil), "belum diuji bukan berarti mati")
+        XCTAssertTrue(ServerCatalog.isUsable(PingResult(nodeID: "x")), "entry tanpa verdict = belum diuji")
+        XCTAssertTrue(ServerCatalog.isUsable(PingResult(nodeID: "x").applying(.ok(120))))
+        XCTAssertFalse(ServerCatalog.isUsable(PingResult(nodeID: "x").applying(.noInternet)))
     }
 
     /// Quick Connect selalu ambil yang paling cepat di antara node yang terbukti
     /// bisa internet — bukan yang paling cepat secara nama.
     func testQuickConnectPrefersFastestVerified() {
-        XCTAssertEqual(AppState.quickConnectChoice(among: nodes, ping: ping)?.id, "ok2")
+        XCTAssertEqual(ServerCatalog.quickConnectChoice(among: nodes, ping: ping)?.id, "ok2")
     }
 
     /// Node terbukti mati tidak boleh dipilih selama masih ada yang belum
     /// diuji — connect ke sana hanya membuang waktu.
     func testQuickConnectSkipsProvenDeadNodes() {
         let list = nodes.filter { ["dead", "fresh"].contains($0.id) }
-        XCTAssertEqual(AppState.quickConnectChoice(among: list, ping: ping)?.id, "fresh")
+        XCTAssertEqual(ServerCatalog.quickConnectChoice(among: list, ping: ping)?.id, "fresh")
     }
 
     /// Kalau tidak ada yang belum diuji dan semuanya terbukti mati, tetap
     /// mengembalikan sesuatu — UI tidak boleh diam tanpa alasan.
     func testQuickConnectFallsBackWhenEverythingIsKnown() {
         let allDead = nodes.filter { $0.id == "dead" }
-        XCTAssertEqual(AppState.quickConnectChoice(among: allDead, ping: ping)?.id, "dead")
-        XCTAssertNil(AppState.quickConnectChoice(among: [], ping: ping))
+        XCTAssertEqual(ServerCatalog.quickConnectChoice(among: allDead, ping: ping)?.id, "dead")
+        XCTAssertNil(ServerCatalog.quickConnectChoice(among: [], ping: ping))
     }
 }
 
@@ -431,28 +431,28 @@ final class PingScopeFilterTests: XCTestCase {
     ]
 
     func testNoFilterKeepsEverything() {
-        XCTAssertEqual(AppState.applyFilters(nodes: nodes, search: "", proto: nil, source: nil).count, 4)
+        XCTAssertEqual(ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil, source: nil).count, 4)
     }
 
     func testProtoFilterOnly() {
-        let r = AppState.applyFilters(nodes: nodes, search: "", proto: .trojan, source: nil)
+        let r = ServerCatalog.applyFilters(nodes: nodes, search: "", proto: .trojan, source: nil)
         XCTAssertEqual(r.map(\.id), ["t1", "t2"])
     }
 
     func testSourceFilterOnly() {
-        let r = AppState.applyFilters(nodes: nodes, search: "", proto: nil, source: "s2")
+        let r = ServerCatalog.applyFilters(nodes: nodes, search: "", proto: nil, source: "s2")
         XCTAssertEqual(r.map(\.id), ["t2"])
     }
 
     func testBothFiltersCombined() {
-        let r = AppState.applyFilters(nodes: nodes, search: "", proto: .trojan, source: "s1")
+        let r = ServerCatalog.applyFilters(nodes: nodes, search: "", proto: .trojan, source: "s1")
         XCTAssertEqual(r.map(\.id), ["t1"], "tipe + sumber harus digabung (AND)")
     }
 
     func testSearchCombinesWithFilters() {
-        let r = AppState.applyFilters(nodes: nodes, search: "b.com", proto: .trojan, source: "s2")
+        let r = ServerCatalog.applyFilters(nodes: nodes, search: "b.com", proto: .trojan, source: "s2")
         XCTAssertEqual(r.map(\.id), ["t2"])
-        let none = AppState.applyFilters(nodes: nodes, search: "zzz", proto: nil, source: nil)
+        let none = ServerCatalog.applyFilters(nodes: nodes, search: "zzz", proto: nil, source: nil)
         XCTAssertTrue(none.isEmpty, "filter tanpa hasil harus kosong, bukan berarti 'semua'")
     }
 
@@ -615,9 +615,9 @@ final class FailoverChoiceTests: XCTestCase {
             "a": PingResult(nodeID: "a").applying(.ok(10)),
             "b": PingResult(nodeID: "b").applying(.ok(20)),
         ]
-        XCTAssertEqual(AppState.failoverChoice(among: nodes, ping: ping, excluding: "a")?.id, "b")
+        XCTAssertEqual(ServerCatalog.failoverChoice(among: nodes, ping: ping, excluding: "a")?.id, "b")
         for failed in ["a", "b", "c"] {
-            XCTAssertNotEqual(AppState.failoverChoice(among: nodes, ping: ping, excluding: failed)?.id,
+            XCTAssertNotEqual(ServerCatalog.failoverChoice(among: nodes, ping: ping, excluding: failed)?.id,
                               failed, "node yang gagal tidak boleh dipilih lagi")
         }
     }
@@ -626,14 +626,14 @@ final class FailoverChoiceTests: XCTestCase {
         // Hanya "a" terverifikasi hidup, tapi "a" yang gagal -> sisanya belum
         // diuji. Yang penting: bukan "a".
         let ping: [String: PingResult] = ["a": PingResult(nodeID: "a").applying(.ok(10))]
-        let pick = AppState.failoverChoice(among: nodes, ping: ping, excluding: "a")
+        let pick = ServerCatalog.failoverChoice(among: nodes, ping: ping, excluding: "a")
         XCTAssertNotNil(pick)
         XCTAssertNotEqual(pick?.id, "a")
     }
 
     func testNilWhenNoAlternative() {
-        XCTAssertNil(AppState.failoverChoice(among: [nodes[0]], ping: [:], excluding: "a"))
-        XCTAssertNil(AppState.failoverChoice(among: [], ping: [:], excluding: "a"))
+        XCTAssertNil(ServerCatalog.failoverChoice(among: [nodes[0]], ping: [:], excluding: "a"))
+        XCTAssertNil(ServerCatalog.failoverChoice(among: [], ping: [:], excluding: "a"))
     }
 }
 
@@ -644,12 +644,12 @@ final class RangeSelectionTests: XCTestCase {
     }
 
     func testRangeForwardAndBackward() {
-        XCTAssertEqual(AppState.rangeSelection(anchor: "a", target: "c", in: list), ["a", "b", "c"])
-        XCTAssertEqual(AppState.rangeSelection(anchor: "d", target: "b", in: list), ["b", "c", "d"])
+        XCTAssertEqual(ServerCatalog.rangeSelection(anchor: "a", target: "c", in: list), ["a", "b", "c"])
+        XCTAssertEqual(ServerCatalog.rangeSelection(anchor: "d", target: "b", in: list), ["b", "c", "d"])
     }
 
     func testUnknownAnchorGivesNil() {
-        XCTAssertNil(AppState.rangeSelection(anchor: "zz", target: "b", in: list),
+        XCTAssertNil(ServerCatalog.rangeSelection(anchor: "zz", target: "b", in: list),
                      "anchor yang sudah terfilter keluar = bukan rentang")
     }
 }
@@ -786,5 +786,49 @@ final class PingLogSummaryTests: XCTestCase {
         let dead = PingLogEntry(kind: .internet, verdict: .failed(.timeout))
         XCTAssertFalse(dead.summary.isEmpty)
         XCTAssertFalse(dead.ok)
+    }
+}
+
+/// `ServerCatalog` kini bisa diuji SENDIRI: tanpa AppState, tanpa disk, tanpa
+/// XPC. Itu inti dari pemecahan store (D109) — data core punya pemiliknya.
+final class ServerCatalogTests: XCTestCase {
+    @MainActor
+    func testFiltersAndInvalidationAreOwnedByTheCatalog() {
+        let c = ServerCatalog()
+        c.nodes = [
+            ProxyNode(id: "a", name: "Alpha", proto: .trojan, host: "1.1.1.1", port: 443, credential: "c", sourceID: "s1"),
+            ProxyNode(id: "b", name: "Beta", proto: .vmess, host: "2.2.2.2", port: 443, credential: "c", sourceID: "s2"),
+        ]
+        c.sources = [VPNSubscriptionSource(id: "s1", name: "One", url: "https://1"),
+                     VPNSubscriptionSource(id: "s2", name: "Two", url: "https://2")]
+        XCTAssertEqual(c.filteredNodes.count, 2)
+        c.searchText = "alpha"
+        XCTAssertEqual(c.filteredNodes.map(\.id), ["a"])
+        c.searchText = ""
+        c.protoFilter = .vmess
+        XCTAssertEqual(c.filteredNodes.map(\.id), ["b"])
+        c.protoFilter = nil
+        // Perubahan ping harus membuang cache turunan, dan "sembunyikan mati"
+        // harus berlaku tanpa AppState terlibat.
+        c.ping["a"] = PingResult(nodeID: "a").applying(.noInternet)
+        c.hideDeadNodes = true
+        XCTAssertEqual(c.filteredNodes.map(\.id), ["b"])
+        XCTAssertNil(c.bestLatency)
+        XCTAssertEqual(c.sourceIDsPresentInNodes, ["s1", "s2"])
+    }
+
+    @MainActor
+    func testSelectionAndSortHelpersLiveWithTheCatalog() {
+        let c = ServerCatalog()
+        c.nodes = ["a", "b", "c"].map {
+            ProxyNode(id: $0, name: $0, proto: .trojan, host: "1.1.1.1", port: 443, credential: "c")
+        }
+        c.selectedNodeID = "b"
+        XCTAssertEqual(c.selectedNode?.id, "b")
+        c.toggleSort(.country)
+        XCTAssertEqual(c.sort.key, .country)
+        XCTAssertTrue(c.sort.ascending)
+        c.toggleSort(.country)
+        XCTAssertFalse(c.sort.ascending, "klik kolom yang sama membalik arah")
     }
 }

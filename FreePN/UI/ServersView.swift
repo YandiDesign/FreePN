@@ -667,7 +667,7 @@ struct ServersView: View {
     private func handleTap(_ n: ProxyNode) {
         let flags = NSEvent.modifierFlags
         if flags.contains(.shift), let anchor = selectionAnchor,
-           let range = AppState.rangeSelection(anchor: anchor, target: n.id,
+           let range = ServerCatalog.rangeSelection(anchor: anchor, target: n.id,
                                                in: state.filteredNodes) {
             state.serverSelection = range
             return
