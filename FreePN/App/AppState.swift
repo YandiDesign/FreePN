@@ -111,6 +111,8 @@ public final class AppState: ObservableObject {
     func rebuildSourceNames() { catalog.rebuildSourceNames() }
 
     @Published public var favorites: Set<String> = []
+    /// Catatan & tag per node (kunci = `ProxyNode.id`). Lihat `NodeNote`.
+    @Published public var nodeNotes: [String: NodeNote] = [:]
 
     /// State Split Tunneling: konfigurasi, profil, dan riwayat perubahan.
     ///
@@ -215,6 +217,7 @@ public final class AppState: ObservableObject {
     /// menit harus diulang dari nol. `PingResult` sudah punya decoder toleran
     /// untuk file ini sejak lama — store-nya saja yang hilang.
     private let pingStore = JSONStore<[String: PingResult]>(filename: "ping.json")
+    private let notesStore = JSONStore<[String: NodeNote]>(filename: "node_notes.json")
 
     /// Umur maksimum satu verdict ping yang masih ditampilkan setelah restart.
     ///
@@ -266,13 +269,14 @@ public final class AppState: ObservableObject {
             async let savedSettings = settingsStore.loadAsync(defaultValue: AppSettings())
             async let savedMAC = macHistoryStore.loadAsync(defaultValue: [MACHistoryEntry]())
             async let savedPing = pingStore.loadAsync(defaultValue: [String: PingResult]())
+            async let savedNotes = notesStore.loadAsync(defaultValue: [String: NodeNote]())
 
             // Split punya store sendiri (D110). Ia dimuat paralel dengan yang
             // lain: `async let` di atas sudah berjalan, jadi menunggu di sini
             // tidak menyerialkan unduhan mereka.
             await splitStore.load()
-            let (n, src, fav, cfg, mac, sping) = await (savedNodes, savedSources, savedFavorites,
-                                                      savedSettings, savedMAC, savedPing)
+            let (n, src, fav, cfg, mac, sping, notes) = await (savedNodes, savedSources, savedFavorites,
+                                                      savedSettings, savedMAC, savedPing, savedNotes)
             guard self.isHydrating == false else { return }
             self.isHydrating = true
             defer { self.isHydrating = false }
@@ -283,6 +287,7 @@ public final class AppState: ObservableObject {
             // restart. (Nilai awal `sources` adalah `defaultSources` = [].)
             self.sources = src
             self.favorites = Set(fav)
+            self.nodeNotes = notes
             self.settings = cfg
             self.ping = Self.prunedPing(sping)
             // Migrasi: inklusif-kosong = tidak ada trafik lewat VPN (bug
@@ -447,6 +452,7 @@ public final class AppState: ObservableObject {
         favStore.save(Array(favorites)); settingsStore.save(settings)
         splitStore.saveSplit(); macHistoryStore.save(macHistory)
         pingStore.save(ping)
+        notesStore.save(nodeNotes)
         splitStore.saveProfiles()
         rebuildSourceNames()
     }
@@ -493,6 +499,23 @@ public final class AppState: ObservableObject {
     public func persist(onlyPing: Bool) {
         guard onlyPing else { return }
         pingStore.save(ping)
+    }
+
+    public func persist(onlyNotes: Bool) {
+        guard onlyNotes else { return }
+        notesStore.save(nodeNotes)
+    }
+
+    /// Simpan catatan & tag satu node. Catatan kosong = hapus entri.
+    public func setNote(id: String, note: String, tags: [String]) {
+        let made = NodeNote(note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                            tags: tags)
+        if made.isEmpty {
+            nodeNotes.removeValue(forKey: id)
+        } else {
+            nodeNotes[id] = made
+        }
+        persist(onlyNotes: true)
     }
 
     public func persist(onlySplitProfiles: Bool) {

@@ -131,6 +131,7 @@
 		C0A11A2B3C4D5E6F7081920B /* SplitStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F7081920A /* SplitStore.swift */; };
 		C0A11A2B3C4D5E6F7081920D /* PingBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F7081920C /* PingBook.swift */; };
 		C0A11A2B3C4D5E6F7081920F /* NodeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F7081920E /* NodeDetailView.swift */; };
+		C0A11A2B3C4D5E6F70819211 /* NodeNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F70819210 /* NodeNote.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -211,6 +212,7 @@
 		C0A11A2B3C4D5E6F7081920A /* SplitStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SplitStore.swift; path = FreePN/App/SplitStore.swift; sourceTree = "<group>"; };
 		C0A11A2B3C4D5E6F7081920C /* PingBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PingBook.swift; path = FreePN/App/PingBook.swift; sourceTree = "<group>"; };
 		C0A11A2B3C4D5E6F7081920E /* NodeDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NodeDetailView.swift; path = FreePN/UI/NodeDetailView.swift; sourceTree = "<group>"; };
+		C0A11A2B3C4D5E6F70819210 /* NodeNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NodeNote.swift; path = FreePN/Core/Models/NodeNote.swift; sourceTree = "<group>"; };
 		91B809801D4EDBD1D86ACB98 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = main.swift; path = FreePNHelper/main.swift; sourceTree = "<group>"; };
 		94F343448B0E7680BF58584B /* HelperService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HelperService.swift; path = FreePNHelper/HelperService.swift; sourceTree = "<group>"; };
 		990D193AD1078A6DA0223B24 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = L10n.swift; path = FreePN/Localization/L10n.swift; sourceTree = "<group>"; };
@@ -543,6 +545,7 @@
 				C0A11A2B3C4D5E6F7081920B /* SplitStore.swift in Sources */,
 				C0A11A2B3C4D5E6F7081920D /* PingBook.swift in Sources */,
 				C0A11A2B3C4D5E6F7081920F /* NodeDetailView.swift in Sources */,
+				C0A11A2B3C4D5E6F70819211 /* NodeNote.swift in Sources */,
 				A1B27D4CE794021597568EBF /* FreePNApp.swift in Sources */,
 				0C7AC6133C2EC70FA2E33457 /* MenuBarView.swift in Sources */,
 				7E0B56E77A404DC92382733C /* PingResult.swift in Sources */,

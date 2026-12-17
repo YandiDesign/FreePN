@@ -6068,3 +6068,24 @@ melihat riwayat sebuah node, sebab gagal terakhir, atau detail TLS/transport.
 
 **Verifikasi.** 617 test lulus (5 test riwayat ping + 2 test skala bar), build
 sukses.
+
+## D114 — Catatan & tag per server
+
+**Latar.** Tidak ada tempat untuk mencatat "kenapa server ini disimpan" atau
+mengelompokkannya, padahal daftar bisa ribuan node dan grup manual sering
+berisi akun yang dipakai berulang kali.
+
+**Keputusan.**
+
+- `NodeNote` (catatan + tag) disimpan di `node_notes.json`, berkunci
+  `ProxyNode.id` — TERPISAH dari node, sama seperti favorit. Alasannya: id node
+  adalah hash isi node, jadi catatan yang disimpan di dalam node akan hilang
+  setiap kali node-nya diperbaiki.
+- Tag dinormalkan (dipangkas, huruf kecil, tanpa duplikat, maks 8 tag, maks 24
+  karakter) lewat fungsi murni yang diuji.
+- Editor ada di sheet detail node; baris tabel hanya menampilkan ikon kecil
+  dengan tooltip, supaya tinggi baris tabel 16.000 entri tidak bertambah.
+- Menyimpan catatan kosong MENGHAPUS entri, dan node yang dihapus ikut
+  membersihkan catatannya (`detachNodes`).
+
+**Verifikasi.** 621 test lulus (4 baru), build sukses.

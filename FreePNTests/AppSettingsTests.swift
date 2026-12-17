@@ -961,3 +961,55 @@ final class CountryFilterTests: XCTestCase {
         XCTAssertTrue(c.filteredNodes.isEmpty, "negara + protokol digabung (AND)")
     }
 }
+
+/// Catatan & tag per node: normalisasi murni dan persistensi nyata.
+final class NodeNoteTests: XCTestCase {
+    func testTagsAreNormalized() {
+        XCTAssertEqual(NodeNote.parseTags(" Rumah, kantor; rumah ,, "), ["rumah", "kantor"])
+    }
+
+    func testTagLimits() {
+        let many = (0..<20).map { "t\($0)" }
+        XCTAssertEqual(NodeNote.normalizedTags(many).count, NodeNote.tagLimit)
+        let long = String(repeating: "x", count: 100)
+        XCTAssertEqual(NodeNote.normalizedTags([long]).first?.count, NodeNote.tagLengthLimit)
+        XCTAssertEqual(NodeNote.normalizedTags(["A", "a"]), ["a"],
+                       "duplikat case-insensitive dibuang")
+    }
+
+    func testEmptyNoteIsEmpty() {
+        XCTAssertTrue(NodeNote(note: "   ", tags: []).isEmpty)
+        XCTAssertFalse(NodeNote(note: "x").isEmpty)
+        XCTAssertFalse(NodeNote(tags: ["t"]).isEmpty)
+    }
+
+    @MainActor
+    func testNotesPersistAndAreRemovedWithTheNode() async {
+        isolateStorage()
+        let state = AppState()
+        await state.waitForHydration()
+        state.setNote(id: "n1", note: " favorit ", tags: ["Rumah", "rumah"])
+        XCTAssertEqual(state.nodeNotes["n1"]?.note, "favorit")
+        XCTAssertEqual(state.nodeNotes["n1"]?.tags, ["rumah"])
+
+        let url = AppStorage.directory.appendingPathComponent("node_notes.json")
+        let deadline = Date().addingTimeInterval(5)
+        while !FileManager.default.fileExists(atPath: url.path), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        let second = AppState()
+        await second.waitForHydration()
+        XCTAssertEqual(second.nodeNotes["n1"]?.note, "favorit", "catatan harus bertahan setelah restart")
+
+        // Catatan ikut terhapus saat node-nya hilang.
+        let n1 = ProxyNode(id: "n1", name: "N", proto: .trojan, host: "1.1.1.1",
+                           port: 443, credential: "c", sourceID: "s1")
+        second.nodes = [n1]
+        second.detachNodes([n1])
+        XCTAssertNil(second.nodeNotes["n1"])
+
+        // Catatan kosong = hapus entri, bukan menyimpan entri kosong.
+        state.setNote(id: "n1", note: "", tags: [])
+        XCTAssertNil(state.nodeNotes["n1"])
+    }
+}

@@ -638,12 +638,23 @@ struct ServersView: View {
                     .lineLimit(1)
                 // Ikuti toggle yang sama dengan kartu node di menu Sambung —
                 // node yang sama tidak boleh tampil beda di dua layar.
-                Text(n.endpoint(includePort: state.settings.showNodePort))
-                    .font(Theme.font(.caption2))
-                    .foregroundColor(Palette.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(n.endpoint(includePort: true))
+                HStack(spacing: 5) {
+                    Text(n.endpoint(includePort: state.settings.showNodePort))
+                        .font(Theme.font(.caption2))
+                        .foregroundColor(Palette.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(n.endpoint(includePort: true))
+                    // Penanda catatan/tag: satu ikon kecil, isinya di tooltip.
+                    // Menampilkan tag sebagai chip di baris akan menambah
+                    // tinggi setiap baris tabel 16.000 entri.
+                    if let nn = state.nodeNotes[n.id] {
+                        Image(systemName: "note.text")
+                            .font(.system(size: 9 * Theme.uiScale, weight: .semibold))
+                            .foregroundColor(Palette.mint)
+                            .help(noteTooltip(nn))
+                    }
+                }
             }
             // WAJIB `maxWidth: .infinity` supaya kolom ini — dan hanya kolom
             // ini — yang menyerap ruang sisa. Tanpa itu VStack ini hanya
@@ -886,6 +897,14 @@ struct ServersView: View {
         if state.favorites.contains(n.id) { state.favorites.remove(n.id) }
         else { state.favorites.insert(n.id) }
         state.persist(onlyFavorites: true)
+    }
+
+    /// Isi tooltip penanda catatan: catatan lalu tag.
+    private func noteTooltip(_ nn: NodeNote) -> String {
+        var parts: [String] = []
+        if !nn.note.isEmpty { parts.append(nn.note) }
+        if !nn.tags.isEmpty { parts.append(nn.tags.map { "#\($0)" }.joined(separator: " ")) }
+        return parts.joined(separator: "\n")
     }
 
     /// Salin node sebagai share-link. Encoder-nya sudah ada (dipakai backup

@@ -71,6 +71,9 @@ extension AppState {
         for key in ping.keys where gone.contains(key) { ping.removeValue(forKey: key) }
         favorites.subtract(gone)
         serverSelection.subtract(gone)
+        // Catatan menempel pada id node yang sama; menyisakan entri untuk
+        // server yang sudah tidak ada hanya membuat berkas tumbuh.
+        for key in gone { nodeNotes.removeValue(forKey: key) }
         if let sel = selectedNodeID, gone.contains(sel) { selectedNodeID = nil }
     }
 
