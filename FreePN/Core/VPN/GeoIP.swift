@@ -80,6 +80,7 @@ public enum GeoIP {
     /// Pasang blob database dalam format yang sama persis dengan berkas asli.
     /// Dipakai oleh `load()` sekaligus test — jadi test benar-benar melewati
     /// decoder yang sama, bukan jalur khusus.
+    @discardableResult
     static func install(blob newBlob: Data) -> Bool {
         let ok = parse(newBlob)
         lock.lock()

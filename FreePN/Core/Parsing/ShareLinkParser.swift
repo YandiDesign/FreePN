@@ -111,9 +111,10 @@ public enum ShareLinkParser {
             name = String(rest[rest.index(after: h)...]).removingPercentEncoding ?? ""
             rest = String(rest[..<h])
         }
-        var query = ""
+        // Query dibuang: proxy HTTP/SOCKS sederhana tidak memakai parameter
+        // apa pun dari link-nya. (Dulu nilai ini disimpan ke `var query` yang
+        // tidak pernah dibaca.)
         if let qm = rest.firstIndex(of: "?") {
-            query = String(rest[rest.index(after: qm)...])
             rest = String(rest[..<qm])
         }
 

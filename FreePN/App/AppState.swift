@@ -538,11 +538,6 @@ public final class AppState: ObservableObject {
         persist(onlyNotes: true)
     }
 
-    public func persist(onlySplitProfiles: Bool) {
-        guard onlySplitProfiles else { return }
-        splitStore.saveProfiles()
-    }
-
     // MARK: - Arsip konfigurasi (ekspor / impor)
 
     /// Rakit arsip dari state saat ini.

@@ -19,12 +19,10 @@ public enum ExitIPChecker {
         return await fetchIP(session: URLSession(configuration: cfg))
     }
 
-    public static func direct(timeout: TimeInterval = 10) async -> String? {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = timeout
-        cfg.timeoutIntervalForResource = timeout
-        return await fetchIP(session: URLSession(configuration: cfg))
-    }
+    // `direct()` sengaja TIDAK ada: proses app di-bypass dari tunnel, jadi
+    // request langsung selalu menunjukkan IP ASLI user. Fungsi seperti itu
+    // hanya mengundang kebocoran tanpa menjawab pertanyaan apa pun yang
+    // tidak sudah dijawab `viaCore`.
 
     private static func fetchIP(session: URLSession) async -> String? {
         guard let url = URL(string: "https://api.ipify.org?format=json") else { return nil }

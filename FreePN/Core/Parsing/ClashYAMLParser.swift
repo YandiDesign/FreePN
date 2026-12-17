@@ -301,7 +301,7 @@ public enum ClashYAMLParser {
     private static func decodeEscapes(_ s: String) -> String {
         guard s.contains("\\") else { return s }
         var out = ""
-        var it = Array(s)
+        let it = Array(s)
         var i = 0
         while i < it.count {
             guard it[i] == "\\", i + 1 < it.count else {

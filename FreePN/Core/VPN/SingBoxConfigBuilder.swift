@@ -54,22 +54,22 @@ public struct SingBoxConfigBuilder: VPNCore {
             "inbounds": inbounds,
             "outbounds": [
                 outbound,
-                ["type": "direct", "tag": "direct", "domain_resolver": "direct-dns"]
+                ["type": "direct", "tag": "direct", "domain_resolver": "direct-dns"] as [String: Any]
             ],
             "route": [
                 "rules": rules,
                 "final": inclusive ? "direct" : "proxy",
                 "default_domain_resolver": dnsFinal,
                 "auto_detect_interface": true
-            ],
+            ] as [String: Any],
             "dns": [
                 "servers": [
-                    ["tag": "proxy-dns", "type": "https", "server": "8.8.8.8", "detour": "proxy"],
-                    ["tag": "direct-dns", "type": "local"]
+                    ["tag": "proxy-dns", "type": "https", "server": "8.8.8.8", "detour": "proxy"] as [String: Any],
+                    ["tag": "direct-dns", "type": "local"] as [String: Any]
                 ],
                 "rules": dnsRules(split: split),
                 "final": dnsFinal
-            ],
+            ] as [String: Any],
             "experimental": [
                 "clash_api": ["external_controller": "127.0.0.1:\(clashPort)"]
             ]
@@ -141,18 +141,18 @@ public struct SingBoxConfigBuilder: VPNCore {
             "route": [
                 "rules": [["ip_cidr": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12",
                                        "192.168.0.0/16", "169.254.0.0/16", "::1/128"],
-                           "outbound": "direct"]],
+                           "outbound": "direct"] as [String: Any]],
                 "final": Self.probeTag(0),
                 "default_domain_resolver": "probe-dns",
                 "auto_detect_interface": true
-            ],
+            ] as [String: Any],
             "dns": [
                 "servers": [
-                    ["tag": "probe-dns", "type": "local"],
-                    ["tag": "direct-dns", "type": "local"]
+                    ["tag": "probe-dns", "type": "local"] as [String: Any],
+                    ["tag": "direct-dns", "type": "local"] as [String: Any]
                 ],
                 "final": "probe-dns"
-            ],
+            ] as [String: Any],
             "experimental": [
                 "clash_api": ["external_controller": "127.0.0.1:\(clashPort)"]
             ]
@@ -342,7 +342,7 @@ public struct SingBoxConfigBuilder: VPNCore {
                 if let sid = tls.realityShortId, !sid.isEmpty { reality["short_id"] = sid }
                 t["reality"] = reality
                 t["utls"] = ["enabled": true,
-                             "fingerprint": tls.fingerprint ?? "chrome"]
+                             "fingerprint": tls.fingerprint ?? "chrome"] as [String: Any]
             }
             o["tls"] = t
         }
@@ -371,12 +371,12 @@ public struct SingBoxConfigBuilder: VPNCore {
         case .tcp: break
         case .ws:
             o["transport"] = ["type": "ws", "path": node.transportPath ?? "/",
-                              "headers": node.transportHost.map { ["Host": $0] } ?? [:]]
+                              "headers": node.transportHost.map { ["Host": $0] } ?? [:]] as [String: Any]
         case .grpc:
-            o["transport"] = ["type": "grpc", "service_name": node.transportPath ?? ""]
+            o["transport"] = ["type": "grpc", "service_name": node.transportPath ?? ""] as [String: Any]
         case .http:
             o["transport"] = ["type": "http", "path": node.transportPath ?? "/",
-                              "host": node.transportHost.map { [$0] } ?? []]
+                              "host": node.transportHost.map { [$0] } ?? []] as [String: Any]
         }
     }
 

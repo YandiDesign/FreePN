@@ -70,7 +70,10 @@ public extension DottedMap {
 /// pulsing`, so the `repeatForever` halo animation restarts from zero on every
 /// parent redraw — a permanent flicker plus a Core Animation re-allocation.
 /// Callers pass a stable key (e.g. the node id).
-public struct MapPin: Identifiable, Sendable {
+// [FreePN] `Sendable` dilepas: `Color` belum Sendable di SDK macOS 13 yang
+// dipakai proyek ini, dan MapPin hanya dipakai di main actor (SwiftUI).
+// Perubahan ini bagian dari banner modifikasi di kepala berkas.
+public struct MapPin: Identifiable {
     public let id: String
     public var lat: Double
     public var lng: Double

@@ -6158,3 +6158,31 @@ alasan ia ada di sana adalah karena refresh yang memicunya.
 
 **Verifikasi.** 626 test lulus (2 baru untuk pencarian catatan/tag), build
 sukses.
+
+## D118 — Pass pembersihan: nol warning kompilasi dan hapus kode mati
+
+**Warning yang diperbaiki.**
+
+1. `ClashYAMLParser.decodeEscapes`: `var it` -> `let` (tidak pernah dimutasi).
+2. `ShareLinkParser.parsePlainProxy`: `var query` yang ditulis tapi tidak pernah
+   dibaca dihapus (query tetap dipotong dari URL sebelum parsing host).
+3. `GeoIP.install(blob:)` diberi `@discardableResult` (dipanggil tanpa hasil di
+   `load()` dan test).
+4. `HelperInstaller.runPrivileged`: `Process` dibungkus `ProcessHandle`
+   (`@unchecked Sendable`) karena dipakai di closure `@Sendable`. Alasannya
+   ditulis di tipe itu: proses hanya dipakai satu thread pada satu waktu.
+5. `LocalCoreRunner`: `lock()/unlock()` di konteks async diganti `withLock`
+   (di Swift 6 itu error, bukan warning).
+6. `SingBoxConfigBuilder`: literal bersarang (`route`, `dns`, outbound direct,
+   server DNS, `utls`, transport) diberi tipe `[String: Any]` eksplisit.
+7. DotMap `MapPin`: `Sendable` dilepas karena `Color` belum Sendable di SDK
+   macOS 13, dan pin hanya dipakai di main actor. Modifikasi vendor dicatat di
+   tempatnya.
+
+**Kode mati yang dihapus.** `AppConstants.clashAPIBase`,
+`AppConstants.teamIDPlaceholder`, `XPCNames`,
+`AppState.persist(onlySplitProfiles:)`, dan `ExitIPChecker.direct()`. Yang
+terakhir juga footgun: proses app di-bypass dari tunnel, jadi request langsung
+selalu menunjukkan IP ASLI user.
+
+**Verifikasi.** `xcodebuild clean build`: **0 warning**. 626 test lulus.

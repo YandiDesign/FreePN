@@ -133,6 +133,7 @@ public enum HelperInstaller {
             do { try p.run() } catch {
                 cont.resume(throwing: InstallError.failed(error.localizedDescription)); return
             }
+            let handle = ProcessHandle(p)
             // Semua penantian terjadi di queue latar: dialog password bisa
             // terbuka lama dan pemanggilnya (MainActor) tidak boleh beku.
             DispatchQueue.global().async {
@@ -151,12 +152,12 @@ public enum HelperInstaller {
                         readers.leave()
                     }
                 }
-                p.waitUntilExit()
+                handle.process.waitUntilExit()
                 readers.wait()
                 let (outData, errData) = box.values
                 let out = String(data: outData, encoding: .utf8) ?? ""
                 let err = String(data: errData, encoding: .utf8) ?? ""
-                let status = p.terminationStatus
+                let status = handle.process.terminationStatus
                 Task { @MainActor in
                     if status == 0 {
                         cont.resume(returning: out.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -188,4 +189,15 @@ private final class PipeOutput {
         lock.lock(); defer { lock.unlock() }
         return (out, err)
     }
+}
+
+/// Pembungkus `Process` supaya bisa dipakai di closure `@Sendable`.
+///
+/// `Process` bukan Sendable. Di sini ia hanya dipakai SATU thread pada satu
+/// waktu: `run()` di thread pemanggil, lalu `waitUntilExit()` dan
+/// `terminationStatus` di queue latar yang sama. `@unchecked Sendable`
+/// menyatakan jaminan itu secara eksplisit alih-alih membiarkan warning.
+private final class ProcessHandle: @unchecked Sendable {
+    let process: Process
+    init(_ process: Process) { self.process = process }
 }

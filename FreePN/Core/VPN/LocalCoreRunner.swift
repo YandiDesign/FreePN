@@ -98,19 +98,22 @@ public final class LocalCoreRunner {
             drainTasks.append(Task.detached(priority: .utility) { [weak self] in
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 guard let self else { return }
-                self.bufferLock.lock()
-                if isErr {
-                    self.stderrBuffer.append(data)
-                    if self.stderrBuffer.count > Self.bufferCap {
-                        self.stderrBuffer.removeFirst(self.stderrBuffer.count - Self.bufferCap)
-                    }
-                } else {
-                    self.stdoutBuffer.append(data)
-                    if self.stdoutBuffer.count > Self.bufferCap {
-                        self.stdoutBuffer.removeFirst(self.stdoutBuffer.count - Self.bufferCap)
+                // withLock, bukan lock()/unlock(): ini konteks async
+                // (`Task.detached`), dan Swift 6 menjadikan pemanggilan
+                // lock/unlock langsung sebagai error.
+                self.bufferLock.withLock {
+                    if isErr {
+                        self.stderrBuffer.append(data)
+                        if self.stderrBuffer.count > Self.bufferCap {
+                            self.stderrBuffer.removeFirst(self.stderrBuffer.count - Self.bufferCap)
+                        }
+                    } else {
+                        self.stdoutBuffer.append(data)
+                        if self.stdoutBuffer.count > Self.bufferCap {
+                            self.stdoutBuffer.removeFirst(self.stdoutBuffer.count - Self.bufferCap)
+                        }
                     }
                 }
-                self.bufferLock.unlock()
             })
         }
     }

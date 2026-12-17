@@ -12,8 +12,3 @@ public protocol FreePNHelperProtocol {
     func restoreMAC(interface iface: String, reply: @escaping (Bool, String) -> Void)
     func currentMAC(interface iface: String, reply: @escaping (String) -> Void)
 }
-
-/// Nama notifikasi internal.
-public enum XPCNames {
-    public static let machService = AppConstants.helperMachService
-}

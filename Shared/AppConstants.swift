@@ -36,7 +36,6 @@ public enum AppConstants {
     public static let helperBundleID = "com.freepn.helper"
     public static let helperMachService = "com.freepn.helper.xpc"
     public static let daemonPlistName = "com.freepn.helper.plist"
-    public static let teamIDPlaceholder = "TEAMID"
 
     /// Versi helper yang DIHARAPKAN terpasang (D69).
     ///
@@ -62,7 +61,6 @@ public enum AppConstants {
     public static let fetchTimeout: TimeInterval = 15
     public static let maxResponseBytes = 10 * 1024 * 1024
     public static let userAgent = "clash.meta"
-    public static let clashAPIBase = "http://127.0.0.1:28909"
     /// Timeout SATU percobaan uji "benar-benar bisa internet" (D46: 6/5 dtk -> 4 dtk).
     ///
     /// D50: ini yang dipakai Ping All dan tombol Ping per baris, karena tidak
