@@ -725,15 +725,18 @@ public struct SearchField: View {
 
 /// Sakelar bergaya redesign (hijau, bukan biru sistem).
 ///
-/// Dimensinya ikut `Theme.uiScale`: pada skala 140% teks membesar 1,4x, dan
-/// sakelar yang tetap 42x24 terlihat kecil serta tidak sejajar dengan label
-/// kolomnya.
+/// D123: sakelar tumbuh bersama teks, TAPI dibatasi `1.1x`. D122 sempat
+/// mengikuti `uiScale` penuh: pada 140% sakelar jadi 58,8x33,6 dan mendominasi
+/// baris tabel. Kontrol tidak perlu sebesar teks; +10% cukup agar tidak kerdil.
 public struct MintToggle: View {
     @Binding private var isOn: Bool
     public init(isOn: Binding<Bool>) { self._isOn = isOn }
 
+    /// Skala efektif sakelar: `uiScale` 100…150% dipetakan ke 1.0…1.1.
+    static func scale(_ uiScale: CGFloat) -> CGFloat { min(uiScale, 1.1) }
+
     public var body: some View {
-        let s = Theme.uiScale
+        let s = Self.scale(Theme.uiScale)
         Button {
             isOn.toggle()
         } label: {

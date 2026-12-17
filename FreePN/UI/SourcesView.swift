@@ -291,6 +291,11 @@ struct SourcesView: View {
     /// Teks diskalakan `Theme.uiScale` (100…150%), frame TIDAK otomatis ikut.
     /// Tanpa perkalian ini, pada 140% kapsul status meluber menimpa kolom
     /// Keterangan dan label header berdesakan.
+    ///
+    /// Semua baris WAJIB memakai lebar kolom yang sama — dulu baris grup manual
+    /// punya kolom aksi lebih lebar (`actionManual` 124 vs 98), sehingga kolom
+    /// fleksibel Keterangan menyusut 36pt hanya di baris itu dan sel
+    /// Diperbarui/Aktif-nya bergeser ke kiri dibanding baris lain (D123).
     private enum Col {
         static let spacing: CGFloat = 10
         static let star: CGFloat = 34
@@ -300,8 +305,8 @@ struct SourcesView: View {
         static let detailMax: CGFloat = 290
         static let updated: CGFloat = 110
         static let enabled: CGFloat = 46
+        /// Tiga tombol ikon (26*s + jarak 6*s) = 90*s; 98 memberi napas.
         static let action: CGFloat = 98
-        static let actionManual: CGFloat = 124
     }
 
     /// Lebar kolom pada skala UI saat ini.
@@ -311,68 +316,76 @@ struct SourcesView: View {
     private static var tableMinWidth: CGFloat {
         let fixed = Col.star + Col.source + Col.status + Col.detailMin
             + Col.updated + Col.enabled + Col.action
-        // 6 jarak antar kolom + padding baris (14) & daftar (8) di dua sisi.
-        return w(fixed) + w(Col.spacing) * 6 + 44
+        // 7 jarak antar kolom (8 anak HStack termasuk Spacer) + padding baris
+        // (14) & daftar (8) di dua sisi.
+        return w(fixed) + w(Col.spacing) * 7 + 44
     }
 
     private var table: some View {
-        // Scroll horizontal: pada skala UI besar, isi tabel memang lebih lebar
-        // dari jendela minimum. Menggeser jauh lebih baik daripada kolom yang
-        // saling menimpa.
-        ScrollView(.horizontal, showsIndicators: true) {
-            TableCard {
-                // Lebar kolom + spacing HARUS identik dengan baris di bawah,
-                // dan offset horizontal header harus sama dengan offset baris
-                // (TableRowView memakai padding horizontal 14, sedangkan
-                // LazyVStack di dalamnya sudah diberi padding 8).
-                HStack(spacing: Self.w(Col.spacing)) {
-                    ColumnLabel("").frame(width: Self.w(Col.star))
-                    ColumnLabel("col_source").frame(width: Self.w(Col.source), alignment: .leading)
-                    ColumnLabel("col_status").frame(width: Self.w(Col.status), alignment: .leading)
-                    // Kolom fleksibel: sisanya diserap spacer — tombol aksi
-                    // tetap menempel di kanan.
-                    ColumnLabel("col_detail")
-                        .frame(minWidth: Self.w(Col.detailMin), maxWidth: Self.w(Col.detailMax),
-                               alignment: .leading)
-                    ColumnLabel("col_updated").frame(width: Self.w(Col.updated), alignment: .leading)
-                    ColumnLabel("col_enabled", align: .center).frame(width: Self.w(Col.enabled))
-                    Spacer(minLength: 0)
-                    ColumnLabel("")
-                        .frame(width: Self.w(Col.action))
-                        .help(Text("action_edit_source"))
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 8)
-            } content: {
-                if state.sources.isEmpty {
-                    emptySources
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 2) {
-                            ForEach(state.sources) { s in
-                                TableRowView { row(s) }
-                                    .contextMenu {
-                                        Button("action_edit_source") { pendingEdit = s }
-                                        Button(L10n.string("delete_source_action"), role: .destructive) {
-                                            pendingDelete = s
+        // Lebar tabel = lebar yang tersedia (minimal `tableMinWidth`). Tanpa
+        // mengukur viewport, ScrollView horizontal mengecilkan kartu ke lebar
+        // minimum isinya: ada ruang mati di kanan dan posisi kolom bergantung
+        // pada baris terlebar (D123).
+        GeometryReader { geo in
+            // Scroll horizontal: pada skala UI besar, isi tabel memang lebih
+            // lebar dari jendela minimum. Menggeser jauh lebih baik daripada
+            // kolom yang saling menimpa.
+            let width = max(Self.tableMinWidth, geo.size.width)
+            ScrollView(.horizontal, showsIndicators: true) {
+                TableCard {
+                    // Lebar kolom + spacing HARUS identik dengan baris di bawah,
+                    // dan offset horizontal header harus sama dengan offset baris
+                    // (TableRowView memakai padding horizontal 14, sedangkan
+                    // LazyVStack di dalamnya sudah diberi padding 8).
+                    HStack(spacing: Self.w(Col.spacing)) {
+                        ColumnLabel("").frame(width: Self.w(Col.star))
+                        ColumnLabel("col_source").frame(width: Self.w(Col.source), alignment: .leading)
+                        ColumnLabel("col_status").frame(width: Self.w(Col.status), alignment: .leading)
+                        // Kolom fleksibel: sisanya diserap spacer — tombol aksi
+                        // tetap menempel di kanan.
+                        ColumnLabel("col_detail")
+                            .frame(minWidth: Self.w(Col.detailMin), maxWidth: Self.w(Col.detailMax),
+                                   alignment: .leading)
+                        ColumnLabel("col_updated").frame(width: Self.w(Col.updated), alignment: .leading)
+                        ColumnLabel("col_enabled", align: .center).frame(width: Self.w(Col.enabled))
+                        Spacer(minLength: 0)
+                        ColumnLabel("")
+                            .frame(width: Self.w(Col.action))
+                            .help(Text("action_edit_source"))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
+                } content: {
+                    if state.sources.isEmpty {
+                        emptySources
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 2) {
+                                ForEach(state.sources) { s in
+                                    TableRowView { row(s) }
+                                        .contextMenu {
+                                            Button("action_edit_source") { pendingEdit = s }
+                                            Button(L10n.string("delete_source_action"), role: .destructive) {
+                                                pendingDelete = s
+                                            }
+                                            Button("action_refresh") { Task { await state.refreshSource(id: s.id) } }
+                                            Divider()
+                                            Button(s.isStarred ? "action_unstar_source" : "action_star_source") {
+                                                toggleStar(s)
+                                            }
                                         }
-                                        Button("action_refresh") { Task { await state.refreshSource(id: s.id) } }
-                                        Divider()
-                                        Button(s.isStarred ? "action_unstar_source" : "action_star_source") {
-                                            toggleStar(s)
-                                        }
-                                    }
+                                }
                             }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 8)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
                     }
                 }
+                // Lebar minimum mengikuti skala teks; lebih lebar dari jendela
+                // berarti digeser, bukan dimampatkan.
+                .frame(width: width, alignment: .leading)
             }
-            // Lebar minimum mengikuti skala teks; lebih lebar dari jendela
-            // berarti digeser, bukan dimampatkan.
-            .frame(minWidth: Self.tableMinWidth, maxWidth: .infinity)
         }
         .frame(maxHeight: .infinity)
     }
@@ -483,8 +496,7 @@ struct SourcesView: View {
                     pendingDelete = s
                 }
             }
-            .frame(width: Self.w(s.isManualGroup ? Col.actionManual : Col.action),
-                   alignment: .trailing)
+            .frame(width: Self.w(Col.action), alignment: .trailing)
         }
     }
 

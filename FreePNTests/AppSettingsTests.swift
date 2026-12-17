@@ -133,6 +133,19 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(Theme.pointSize(.body) / bodyNormal, 1.1, accuracy: 0.01,
                        "skala 110% harus jadi 1.1×")
     }
+
+    /// D123: sakelar ikut skala teks TAPI dibatasi 1.1×. D122 sempat memakai
+    /// uiScale penuh sehingga pada 140% sakelar jadi 58,8×33,6 dan mendominasi
+    /// baris tabel Sumber.
+    func testMintToggleScaleIsCapped() {
+        XCTAssertEqual(MintToggle.scale(1.0), 1.0, accuracy: 0.001)
+        XCTAssertEqual(MintToggle.scale(1.1), 1.1, accuracy: 0.001)
+        XCTAssertEqual(MintToggle.scale(1.4), 1.1, accuracy: 0.001,
+                       "140% tidak boleh membuat sakelar 1.4×")
+        XCTAssertEqual(MintToggle.scale(1.5), 1.1, accuracy: 0.001)
+        // 42×24 × 1.1 = 46,2×26,4 (bukan 58,8×33,6 pada 140%).
+        XCTAssertEqual(42 * MintToggle.scale(1.4), 46.2, accuracy: 0.01)
+    }
 }
 
 /// Legacy `settings.json` yang masih menyimpan key knob ping yang sudah dihapus

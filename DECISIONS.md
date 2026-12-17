@@ -6299,3 +6299,38 @@ di Pengaturan). Formatter dengan locale `id` sendiri terbukti menghasilkan
 - Header "Aktif" center di atas sakelar yang juga center (D121).
 
 **Verifikasi.** Build tanpa warning, 626 test lulus.
+
+## D123 — Tabel Sumber: kolom Diperbarui/Aktif lurus semua baris, toggle tidak kebesaran
+
+**Laporan (screenshot 18-Des-2026, skala 140%).** Sel "Diperbarui" dan
+"Aktif" di baris grup manual (`Spesial`, `Temp`) bergeser ±36pt ke kiri
+dibanding baris lain, jadi kolomnya terlihat tidak rapih. Sakelar aktif
+terlihat kebesaran. Tabel juga tidak selebar kartu ringkasan di atasnya.
+
+**Penyebab (diukur dari piksel screenshot, 1920×1055 @1x, uiScale 1.4).**
+
+- Baris grup manual memakai `Col.actionManual` (124 × 1.4 = 173,6pt), baris
+  lain `Col.action` (98 × 1.4 = 137,2pt). Kolom Keterangan bersifat fleksibel
+  (min 294…max 406): di baris manual ia menyusut menjadi 294 untuk memberi
+  ruang kolom aksi, dan sel Diperbarui/Aktif di baris itu ikut bergeser 36pt.
+  Bukan karena perataan: header dan baris normal sudah sama-sama leading.
+- `ScrollView(.horizontal)` memberi lebar tak terbatas ke isinya, jadi
+  `frame(minWidth:maxWidth: .infinity)` tidak pernah melebar: kartu tabel
+  hanya 1350pt (lebar baris terlebar) sementara ringkasan 1632pt. Sisa ruang
+  di kanan mati, dan posisi kolom bergantung pada isi baris.
+- `tableMinWidth` menghitung 6 spacing padahal HStack punya 8 anak
+  (termasuk `Spacer`) = 7 spacing.
+
+**Keputusan.**
+
+- Satu lebar kolom aksi untuk semua baris: `Col.actionManual` dihapus,
+  `Col.action` (98 base) dipakai baris manual maupun tidak — keduanya berisi
+  3 tombol ikon yang sama. `tableMinWidth` memakai 7 spacing.
+- `table` dibungkus `GeometryReader`: lebar kartu = `max(tableMinWidth,
+  lebar tersedia)`, jadi kartu sejajar ringkasan dan seluruh baris memakai
+  posisi kolom identik. Bila jendela sempit, tetap bisa digeser horizontal.
+- `MintToggle` memakai skala `min(uiScale, 1.1)` lewat `MintToggle.scale(_:)`
+  (42×24 → 46,2×26,4 pada 140%, bukan 58,8×33,6).
+
+**Verifikasi.** Build tanpa warning; 627 test lulus (termasuk
+`testMintToggleScaleIsCapped`).
