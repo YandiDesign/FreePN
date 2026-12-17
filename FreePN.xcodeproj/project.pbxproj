@@ -123,6 +123,10 @@
 		EEBF8471076B7B82473DC50E /* com.freepn.helper.plist in Resources */ = {isa = PBXBuildFile; fileRef = 0DC949769A50BAA30584D54E /* com.freepn.helper.plist */; };
 		F63C81E40A4753C40B46FE3B /* ConnectionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 242B4BBEF624411FDFFE0323 /* ConnectionManager.swift */; };
 		F9EC96A629F14CC035B79CDF /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D63A8F51F8E399FC11CF68B /* AppState.swift */; };
+		C0A11A2B3C4D5E6F70819201 /* ConfigArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F70819200 /* ConfigArchive.swift */; };
+		C0A11A2B3C4D5E6F70819203 /* AppState+Ping.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F70819202 /* AppState+Ping.swift */; };
+		C0A11A2B3C4D5E6F70819205 /* AppState+Refresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F70819204 /* AppState+Refresh.swift */; };
+		C0A11A2B3C4D5E6F70819207 /* AppState+Sources.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11A2B3C4D5E6F70819206 /* AppState+Sources.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -195,6 +199,10 @@
 		877FCCE7233471793CF46000 /* SingBoxValidationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SingBoxValidationTests.swift; path = FreePNTests/SingBoxValidationTests.swift; sourceTree = "<group>"; };
 		8B30CB8F0177AF8F6759E501 /* VPNCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VPNCore.swift; path = FreePN/Core/VPN/VPNCore.swift; sourceTree = "<group>"; };
 		8D63A8F51F8E399FC11CF68B /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppState.swift; path = FreePN/App/AppState.swift; sourceTree = "<group>"; };
+		C0A11A2B3C4D5E6F70819200 /* ConfigArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ConfigArchive.swift; path = FreePN/Core/Persistence/ConfigArchive.swift; sourceTree = "<group>"; };
+		C0A11A2B3C4D5E6F70819202 /* AppState+Ping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppState+Ping.swift"; path = "FreePN/App/AppState+Ping.swift"; sourceTree = "<group>"; };
+		C0A11A2B3C4D5E6F70819204 /* AppState+Refresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppState+Refresh.swift"; path = "FreePN/App/AppState+Refresh.swift"; sourceTree = "<group>"; };
+		C0A11A2B3C4D5E6F70819206 /* AppState+Sources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppState+Sources.swift"; path = "FreePN/App/AppState+Sources.swift"; sourceTree = "<group>"; };
 		91B809801D4EDBD1D86ACB98 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = main.swift; path = FreePNHelper/main.swift; sourceTree = "<group>"; };
 		94F343448B0E7680BF58584B /* HelperService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HelperService.swift; path = FreePNHelper/HelperService.swift; sourceTree = "<group>"; };
 		990D193AD1078A6DA0223B24 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = L10n.swift; path = FreePN/Localization/L10n.swift; sourceTree = "<group>"; };
@@ -519,6 +527,10 @@
 				D9300005E1D2E3F4A5B6C7D8 /* ManualNodeBuilder.swift in Sources */,
 				D9300007E1D2E3F4A5B6C7D8 /* ManualGroupView.swift in Sources */,
 				F9EC96A629F14CC035B79CDF /* AppState.swift in Sources */,
+				C0A11A2B3C4D5E6F70819201 /* ConfigArchive.swift in Sources */,
+				C0A11A2B3C4D5E6F70819203 /* AppState+Ping.swift in Sources */,
+				C0A11A2B3C4D5E6F70819205 /* AppState+Refresh.swift in Sources */,
+				C0A11A2B3C4D5E6F70819207 /* AppState+Sources.swift in Sources */,
 				A1B27D4CE794021597568EBF /* FreePNApp.swift in Sources */,
 				0C7AC6133C2EC70FA2E33457 /* MenuBarView.swift in Sources */,
 				7E0B56E77A404DC92382733C /* PingResult.swift in Sources */,

@@ -603,3 +603,150 @@ final class ResumeGuardTests: XCTestCase {
         XCTAssertTrue((0..<16).contains(value))
     }
 }
+
+/// Failover: hanya dipilih saat user menyalakannya, tidak pernah node yang gagal.
+final class FailoverChoiceTests: XCTestCase {
+    private let nodes = ["a", "b", "c"].map {
+        ProxyNode(id: $0, name: $0, proto: .trojan, host: "1.1.1.1", port: 443, credential: "c")
+    }
+
+    func testNeverReturnsTheFailedNode() {
+        let ping: [String: PingResult] = [
+            "a": PingResult(nodeID: "a").applying(.ok(10)),
+            "b": PingResult(nodeID: "b").applying(.ok(20)),
+        ]
+        XCTAssertEqual(AppState.failoverChoice(among: nodes, ping: ping, excluding: "a")?.id, "b")
+        for failed in ["a", "b", "c"] {
+            XCTAssertNotEqual(AppState.failoverChoice(among: nodes, ping: ping, excluding: failed)?.id,
+                              failed, "node yang gagal tidak boleh dipilih lagi")
+        }
+    }
+
+    func testPrefersVerifiedOverUntested() {
+        // Hanya "a" terverifikasi hidup, tapi "a" yang gagal -> sisanya belum
+        // diuji. Yang penting: bukan "a".
+        let ping: [String: PingResult] = ["a": PingResult(nodeID: "a").applying(.ok(10))]
+        let pick = AppState.failoverChoice(among: nodes, ping: ping, excluding: "a")
+        XCTAssertNotNil(pick)
+        XCTAssertNotEqual(pick?.id, "a")
+    }
+
+    func testNilWhenNoAlternative() {
+        XCTAssertNil(AppState.failoverChoice(among: [nodes[0]], ping: [:], excluding: "a"))
+        XCTAssertNil(AppState.failoverChoice(among: [], ping: [:], excluding: "a"))
+    }
+}
+
+/// ⇧-klik memilih rentang pada daftar yang SEDANG tampil.
+final class RangeSelectionTests: XCTestCase {
+    private let list = ["a", "b", "c", "d"].map {
+        ProxyNode(id: $0, name: $0, proto: .trojan, host: "1.1.1.1", port: 443, credential: "c")
+    }
+
+    func testRangeForwardAndBackward() {
+        XCTAssertEqual(AppState.rangeSelection(anchor: "a", target: "c", in: list), ["a", "b", "c"])
+        XCTAssertEqual(AppState.rangeSelection(anchor: "d", target: "b", in: list), ["b", "c", "d"])
+    }
+
+    func testUnknownAnchorGivesNil() {
+        XCTAssertNil(AppState.rangeSelection(anchor: "zz", target: "b", in: list),
+                     "anchor yang sudah terfilter keluar = bukan rentang")
+    }
+}
+
+/// Arsip konfigurasi: round-trip penuh, default untuk arsip parsial, dan
+/// penolakan format dari versi app yang lebih baru.
+final class ConfigArchiveTests: XCTestCase {
+    func testRoundTripKeepsEverything() throws {
+        var settings = AppSettings()
+        settings.language = .id
+        settings.cpuSharePercent = 75
+        var split = SplitTunnelConfig(mode: .inclusive, inclusiveApps: ["/A.app"])
+        split.isEnabled = false
+        let archive = ConfigArchive(
+            appVersion: "9.9",
+            sources: [VPNSubscriptionSource(id: "s1", name: "S", url: "https://x/y")],
+            settings: settings,
+            favorites: ["n1"],
+            split: split,
+            macHistory: [MACHistoryEntry(mac: "aa:bb:cc:dd:ee:ff", kind: .custom, interface: "en0")],
+            nodes: [ProxyNode(id: "n1", name: "N", proto: .trojan, host: "1.1.1.1",
+                              port: 443, credential: "c")],
+            ping: ["n1": PingResult(nodeID: "n1").applying(.ok(12))])
+        let decoded = try XCTUnwrap(ConfigArchive.decode(try archive.encoded()))
+        XCTAssertEqual(decoded.sources.map(\.id), ["s1"])
+        XCTAssertEqual(decoded.settings.cpuSharePercent, 75)
+        XCTAssertEqual(decoded.settings.language, .id)
+        XCTAssertEqual(decoded.favorites, ["n1"])
+        XCTAssertEqual(decoded.split.inclusiveApps, ["/A.app"])
+        XCTAssertFalse(decoded.split.isEnabled)
+        XCTAssertEqual(decoded.macHistory.count, 1)
+        XCTAssertEqual(decoded.nodes?.count, 1)
+        XCTAssertEqual(decoded.ping?["n1"]?.webLatencyMs, 12)
+    }
+
+    func testPartialArchiveDecodesWithDefaults() throws {
+        let a = try XCTUnwrap(ConfigArchive.decode(Data(#"{"format":1,"sources":[]}"#.utf8)))
+        XCTAssertTrue(a.favorites.isEmpty)
+        XCTAssertEqual(a.settings.uiScalePercent, 100)
+        XCTAssertNil(a.nodes)
+        XCTAssertNil(a.ping)
+    }
+
+    func testFutureFormatIsRejected() {
+        XCTAssertNil(ConfigArchive.decode(Data(#"{"format":999}"#.utf8)),
+                     "format lebih baru tidak boleh ditafsirkan")
+    }
+
+    /// Arsip tanpa kunci `format` (tulisan tangan) dianggap format 0 dan diterima.
+    func testHandWrittenArchiveWithoutFormatIsAccepted() {
+        XCTAssertNotNil(ConfigArchive.decode(Data("{}".utf8)))
+    }
+
+    /// Impor mengganti state dan membuang pilihan/filter yang menunjuk data lama.
+    @MainActor
+    func testImportReplacesState() async throws {
+        isolateStorage()
+        let state = AppState()
+        await state.waitForHydration()
+        state.selectedNodeID = "lama"
+        state.searchText = "lama"
+        let archive = ConfigArchive(
+            sources: [VPNSubscriptionSource(id: "s1", name: "S", url: "https://x/y")],
+            settings: AppSettings(), favorites: ["n1"],
+            split: SplitTunnelConfig(mode: .inclusive, inclusiveApps: ["/A.app"]),
+            macHistory: [],
+            nodes: [ProxyNode(id: "n1", name: "N", proto: .trojan, host: "1.1.1.1",
+                              port: 443, credential: "c")],
+            ping: [:])
+        XCTAssertTrue(state.importArchive(archive))
+        XCTAssertEqual(state.sources.map(\.id), ["s1"])
+        XCTAssertEqual(state.nodes.map(\.id), ["n1"])
+        XCTAssertNil(state.selectedNodeID)
+        XCTAssertTrue(state.searchText.isEmpty)
+        XCTAssertEqual(state.split.inclusiveApps, ["/A.app"])
+    }
+}
+
+/// Profil split menyimpan daftar milik mode-nya, terpisah dari daftar lawan.
+final class SplitProfileTests: XCTestCase {
+    func testProfileExposesModeLists() {
+        let c = SplitTunnelConfig(mode: .exclusive, inclusiveApps: ["/I.app"],
+                                  exclusiveApps: ["/E.app"], exclusiveDomains: ["e.com"])
+        let p = SplitProfile(name: "P", config: c)
+        XCTAssertEqual(p.modeApps, ["/E.app"])
+        XCTAssertEqual(p.modeDomains, ["e.com"])
+
+        var ci = c
+        ci.mode = .inclusive
+        let q = SplitProfile(name: "Q", config: ci)
+        XCTAssertEqual(q.modeApps, ["/I.app"])
+    }
+
+    func testProfileRoundTrips() throws {
+        let p = SplitProfile(name: "Dev", config: SplitTunnelConfig(mode: .inclusive, inclusiveApps: ["/X.app"]))
+        let back = try JSONDecoder().decode(SplitProfile.self, from: JSONEncoder().encode(p))
+        XCTAssertEqual(back.name, "Dev")
+        XCTAssertEqual(back.config.inclusiveApps, ["/X.app"])
+    }
+}

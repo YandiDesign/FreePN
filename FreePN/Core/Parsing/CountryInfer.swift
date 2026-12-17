@@ -225,7 +225,7 @@ public enum CountryInfer {
     /// yang boleh menunggu (mis.prilayout kartu rekomendasi).
     public static func resolve(name: String, host: String) async -> String? {
         if let fromName = infer(from: name) { return fromName }
-        if GeoIP.isIPv4Literal(host) { return GeoIP.countryCode(forIPv4: host) }
+        if GeoIP.isIPLiteral(host) { return GeoIP.countryCode(for: host) }
         guard let ip = await GeoIPResolver.resolveHostIPv4Public(host) else { return nil }
         return GeoIP.countryCode(forIPv4: ip)
     }

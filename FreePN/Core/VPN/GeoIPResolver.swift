@@ -71,7 +71,7 @@ public enum GeoIPResolver {
     public static func resolveCountry(host: String) async -> String? {
         let key = host.lowercased()
         guard !key.isEmpty, !key.contains(" ") else { return nil }
-        if GeoIP.isIPv4Literal(key) { return GeoIP.countryCode(forIPv4: key) }
+        if GeoIP.isIPLiteral(key) { return GeoIP.countryCode(for: key) }
 
         // `withLock` (bukan lock/unlock terpisah) wajib di sini: dipanggil
         // dari konteks async, dan Swift 6 menolak `lock()` di sana — bukan
@@ -116,8 +116,8 @@ public enum GeoIPResolver {
         if let fromName = CountryInfer.infer(from: node.name) { return fromName }
 
         let host = node.host
-        if GeoIP.isIPv4Literal(host) {
-            return GeoIP.countryCode(forIPv4: host)
+        if GeoIP.isIPLiteral(host) {
+            return GeoIP.countryCode(for: host)
         }
 
         if let cached = cached(host) { return cached }

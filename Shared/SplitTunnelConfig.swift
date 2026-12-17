@@ -25,7 +25,7 @@ extension SplitMode {
     }
 }
 
-public struct SplitTunnelConfig: Codable {
+public struct SplitTunnelConfig: Codable, Hashable {
     public var mode: SplitMode
     public var inclusiveApps: [String] // path .app / bundle id / executable
     public var exclusiveApps: [String]
@@ -256,5 +256,30 @@ public struct DiscoveredApp: Identifiable, Hashable {
     public var iconData: Data?
     public init(id: String, name: String, bundleID: String?, path: String) {
         self.id = id; self.name = name; self.bundleID = bundleID; self.path = path
+    }
+}
+
+/// Preset aturan Split Tunneling yang disimpan user.
+///
+/// Menyimpan `SplitTunnelConfig` utuh (mode, sakelar, app, domain) supaya
+/// memuat profil = memuat keadaan lengkap, bukan hanya satu daftar. Disimpan
+/// terpisah dari `split.json`: split aktif tetap satu-satunya kebenaran untuk
+/// routing, profil hanya pintasan untuk mengisinya.
+public struct SplitProfile: Codable, Identifiable, Hashable {
+    public var id: UUID
+    public var name: String
+    public var config: SplitTunnelConfig
+
+    public init(id: UUID = UUID(), name: String, config: SplitTunnelConfig) {
+        self.id = id; self.name = name; self.config = config
+    }
+
+    /// App milik mode profil ini (tanpa peduli sakelar) — dipakai editor untuk
+    /// mengisi buffer dari profil.
+    public var modeApps: [String] {
+        config.mode == .inclusive ? config.inclusiveApps : config.exclusiveApps
+    }
+    public var modeDomains: [String] {
+        config.mode == .inclusive ? config.inclusiveDomains : config.exclusiveDomains
     }
 }

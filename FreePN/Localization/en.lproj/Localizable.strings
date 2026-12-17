@@ -201,7 +201,7 @@
 "sect_mac" = "MAC Address";
 "sect_security" = "Security & Privacy";
 "sect_subscription" = "Subscriptions";
-"show_ip" = "Show public IP (privacy: off by default)";
+"show_ip" = "Show public IP in the app";
 "show_node_port" = "Show port in IP column (ip:port)";
 "split_mode" = "Mode";
 "status_connected" = "Connected";
@@ -441,7 +441,7 @@
 "show_node_port_note" = "Show ip:port in the server list instead of ip only.";
 "hide_dead_note" = "Hide servers already proven to have no internet.";
 "auto_reconnect_note" = "Reconnect when the Mac wakes or the network changes.";
-"show_ip_note" = "Show your public IP address. Off by default for privacy.";
+"show_ip_note" = "Display the exit IP after connecting. It is checked through the VPN tunnel; your real IP is never sent.";
 "launch_login_note" = "Start FreePN automatically when you log in.";
 "adaptive_concurrency_note" = "Match parallel work to real CPU load.";
 "mac_random_connect_note" = "Randomize the MAC address when connecting.";
@@ -511,3 +511,40 @@
 "manual_edit_cancel" = "Cancel Edit";
 "manual_edit_saved" = "Server updated";
 "error_core_reason" = "Reason from the core:";
+
+"auto_failover" = "Switch server on failure";
+"auto_failover_note" = "When the core dies, reconnect to the best other server instead of the same one. Note: this changes your exit IP.";
+"notifications" = "Notifications";
+"notifications_note" = "macOS notifications when the VPN reconnects or connects.";
+"notif_reconnect_title" = "FreePN reconnecting";
+"notif_reconnect_body" = "Connecting to %@";
+"notif_connected_title" = "FreePN connected";
+"notif_connected_body" = "Traffic is now routed through %@";
+
+"action_export" = "Export configuration…";
+"action_import" = "Import configuration…";
+"config_archive_note" = "Backs up sources, settings, favorites, split rules, MAC history, servers and ping results into one JSON file. Keep it private: it contains credentials.";
+"config_export_ok" = "Saved";
+"config_import_ok" = "Configuration imported.";
+"config_import_invalid" = "This file is not a FreePN configuration (or it comes from a newer version).";
+"config_import_confirm_title" = "Replace all FreePN data?";
+"config_import_confirm_message" = "Sources, settings, favorites, split rules, MAC history, servers and ping results will be replaced by the archive. This cannot be undone.";
+
+"split_profile_title" = "Profiles";
+"split_profile_empty" = "No saved profiles yet";
+"split_profile_save" = "Save current as profile…";
+"split_profile_delete" = "Delete profile";
+"split_profile_apply_help" = "Load a profile into the editor, then press Save.";
+"split_profile_save_title" = "Save split profile";
+"split_profile_name" = "Profile name";
+"split_profile_save_note" = "Saves the current mode, switch, apps and domains. Loading it later only fills the editor until you press Save.";
+
+"split_add_app" = "Add app from running apps or pick an executable";
+"split_no_running_apps" = "No running apps found";
+"split_pick_executable" = "Choose executable…";
+
+"servers_selected" = "%d selected";
+"ping_selected" = "Ping selected";
+"favorite_selected" = "Favorite";
+"copy_links" = "Copy links";
+"action_clear_selection" = "Clear selection";

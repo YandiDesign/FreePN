@@ -57,6 +57,15 @@ public struct AppSettings: Codable {
     /// sering user connect sukses tapi tidak bisa mengakses apa pun.
     public var fastPing: Bool
 
+    /// Pindah ke server lain saat core mati, alih-alih menyambung ulang server
+    /// yang sama. Default MATI: berpindah node mengganti exit IP dan memutus
+    /// semua stream yang masih hidup, jadi itu harus keputusan user.
+    public var autoFailover: Bool
+    /// Tampilkan notifikasi macOS untuk peristiwa koneksi (sambung ulang,
+    /// gagal, failover). Default mati agar app tidak meminta izin notifikasi
+    /// tanpa user pernah memintanya.
+    public var notificationsEnabled: Bool
+
     /// Ke mana uji "benar-benar bisa internet" ditembak (D93).
     public var pingTarget: PingTarget
     /// URL sendiri, dipakai hanya kalau `pingTarget == .custom`.
@@ -72,6 +81,7 @@ public struct AppSettings: Codable {
                 uiScalePercent: Int = AppUIScale.default,
                 adaptiveConcurrency: Bool = true, cpuSharePercent: Int = 50,
                 fastPing: Bool = false,
+                autoFailover: Bool = false, notificationsEnabled: Bool = false,
                 pingTarget: PingTarget = .gstatic, pingTargetCustomURL: String = "") {
         self.language = language; self.launchAtLogin = launchAtLogin
         self.autoRefreshHours = autoRefreshHours
@@ -83,6 +93,8 @@ public struct AppSettings: Codable {
         self.uiScalePercent = uiScalePercent
         self.adaptiveConcurrency = adaptiveConcurrency; self.cpuSharePercent = cpuSharePercent
         self.fastPing = fastPing
+        self.autoFailover = autoFailover
+        self.notificationsEnabled = notificationsEnabled
         self.pingTarget = pingTarget
         self.pingTargetCustomURL = pingTargetCustomURL
     }
@@ -96,6 +108,7 @@ public struct AppSettings: Codable {
         case randomMACOnConnect, restoreMACOnDisconnect, macAutoInterface
         case uiScalePercent, adaptiveConcurrency, cpuSharePercent
         case fastPing
+        case autoFailover, notificationsEnabled
         case pingTarget, pingTargetCustomURL
     }
 
@@ -135,6 +148,8 @@ public struct AppSettings: Codable {
         let share = ((try? c.decode(Int.self, forKey: .cpuSharePercent)) ?? nil) ?? 50
         cpuSharePercent = AppSettings.nearestCPUShare(share)
         fastPing = try c.decodeIfPresent(Bool.self, forKey: .fastPing) ?? false
+        autoFailover = try c.decodeIfPresent(Bool.self, forKey: .autoFailover) ?? false
+        notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
         // `decodeIfPresent` + `try?` dua lapis: kuncinya boleh tidak ada (file
         // lama) DAN nilainya boleh tak dikenal (file dari versi lain).
         pingTarget = ((try? c.decodeIfPresent(PingTarget.self, forKey: .pingTarget)) ?? nil) ?? .gstatic

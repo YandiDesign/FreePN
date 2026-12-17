@@ -185,13 +185,15 @@ public enum SplitChangeLog {
 
     public static let fileName = "split_changes.json"
 
-    /// Baca riwayat; berkas rusak/versi lama tidak boleh emptying app — jadi
-    /// kegagalan baca menghasilkan daftar kosong, bukan crash.
+    /// Baca riwayat; berkas rusak/versi lama tidak boleh mengosongkan app.
+    /// Kegagalan baca menghasilkan daftar kosong, bukan crash.
+    ///
+    /// Memakai `AppStorage.directory`, bukan menghitung path sendiri: itulah
+    /// satu-satunya pintu yang bisa dialihkan unit test. Versi lama menulis
+    /// langsung ke Application Support asli, jadi test apa pun yang memanggil
+    /// ini bisa menimpa riwayat milik user (pelajaran D58).
     public static func load() -> [Entry] {
-        let url = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("FreePN", isDirectory: true)
-            .appendingPathComponent(fileName) ?? URL(fileURLWithPath: "/dev/null")
+        let url = AppStorage.directory.appendingPathComponent(fileName)
         guard let data = try? Data(contentsOf: url) else { return [] }
         return decode(data)
     }
@@ -226,9 +228,7 @@ public enum SplitChangeLog {
 
     public static func save(_ entries: [Entry]) {
         let trimmed = Array(entries.suffix(limit))
-        guard let dir = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let folder = dir.appendingPathComponent("FreePN", isDirectory: true)
+        let folder = AppStorage.directory
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(fileName)
         guard let data = try? JSONEncoder().encode(trimmed) else { return }

@@ -53,6 +53,8 @@ It does **not** run or sell its own VPN servers. Instead it aggregates **free pu
 - Power-ring status UI with pulse animation and session timer
 - **Quick Connect** — one click to the best-known node
 - **Auto-reconnect** after sleep/wake and network changes
+- **Optional failover** (Settings) — when the core dies, reconnect to the best other server instead of the same one
+- **Optional notifications** (Settings) for reconnect / connected events
 - **Honest status** — the tunnel is verified (process alive, Clash API responding, exit IP checked through the core) before the app ever says *Connected*; a dead node is reported as an error, not a fake success
 
 ### Servers
@@ -60,6 +62,7 @@ It does **not** run or sell its own VPN servers. Instead it aggregates **free pu
 - Aggregates **thousands of nodes** from community-maintained free sources
 - Protocols: **Trojan, VMess, Shadowsocks, VLESS (REALITY/uTLS), Hysteria2**, plus HTTP and SOCKS5
 - Search, filter by protocol and source, sortable columns, favorites, per-node actions
+- **Multi-select** (⌘/⇧-click) for bulk ping, favorite, or copy share links
 - **Ping** — optional fast TCP check, or the default full end-to-end probe through the real outbound; *Ping All* runs with adaptive CPU pacing, a time budget, progress and cancel
 - Dead nodes are marked after real failures, not guesses; duplicates across sources are de-duplicated
 
@@ -75,20 +78,22 @@ It does **not** run or sell its own VPN servers. Instead it aggregates **free pu
 - **Inclusive** mode (only selected apps go through the VPN) and **Exclusive** mode (everything except selected apps)
 - Per-app rules matched by bundle path (also catches helper processes) and **per-domain** rules
 - Application scanner, running-apps picker, and manual binary picker
+- **Saved profiles** — store the current rule set and load it again later
 - **Change log** records every rule write: what was written, when, and when it takes effect
 
 ### MAC Address
 
 - List network interfaces, **randomize** to a valid locally-administered address, set a **custom** MAC, or restore the original
-- Optional randomize-on-connect / restore-on-disconnect
+- Optional randomize-on-connect / restore-on-disconnect (the interface selected on this screen is the target)
 - History with search and filtering
 
 ### Extras
 
-- **Server Location map** — dotted world map rendered fully **offline** from a bundled GeoIP table
+- **Server Location map** — dotted world map rendered fully **offline** from a bundled GeoIP table (IPv4 with city coordinates, IPv6 country-level)
 - **Traffic** — real-time up/down graph, session totals, live connection list (via the sing-box Clash API)
 - **Menu bar extra** — status, connect, quick connect, ping all, quit
 - **Health check panel** — helper version, core presence, ports, and one-click fixes
+- **Configuration archive** — export/import sources, settings, favorites, split rules, MAC history, servers and ping results as one JSON file (Settings → Security & Data)
 - App UI available in **English and Bahasa Indonesia** (switchable live)
 - Accessibility: Reduce Transparency / Reduce Motion honored, VoiceOver labels
 
@@ -178,7 +183,7 @@ sudo ./scripts/install-helper.sh --uninstall   # remove
 > [!NOTE]
 > Re-install the helper after the helper binary changes. If Connect reports "helper unavailable", install it again or check `launchctl print system/com.freepn.helper`.
 
-**Run the tests** (574 unit tests / 35 files: parsers, config builder, real `sing-box check` validation, split-tunnel decisions, ping honesty, localization parity, helper security):
+**Run the tests** (597 unit tests / 35 files: parsers, config builder, real `sing-box check` validation, split-tunnel decisions, ping honesty, localization parity, helper security):
 
 ```bash
 xcodebuild -project FreePN.xcodeproj -scheme FreePN -destination 'platform=macOS' test
@@ -211,7 +216,7 @@ FreePN/                   App source
   Vendor/DotMap/          vendored MIT dotted-map renderer
 FreePNHelper/             root XPC daemon (runs the core, MAC spoofing)
 Shared/                   XPC protocol, split-tunnel logic, validators
-FreePNTests/              35 test files / 574 tests
+FreePNTests/              35 test files / 597 tests
 scripts/                  build-core · run-local · install-helper · make-dmg · notarize · geoip
 DECISIONS.md              engineering log — 98 documented decisions
 LICENSES/                 third-party licenses and attributions

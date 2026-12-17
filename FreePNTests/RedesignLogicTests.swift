@@ -568,6 +568,66 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertEqual(b?.longitude ?? 0, 139.65, accuracy: 0.02)
     }
 
+    // MARK: - IPv6 (format 3)
+
+    private struct Geo6Row {
+        var start: [UInt8]; var plen: Int
+        var code: String
+    }
+
+    /// Blob format 3: tabel IPv4 yang sama + tabel IPv6 (start 16 | plen | idx).
+    private func makeBlobV3(_ v4: [GeoRow], _ v6: [Geo6Row]) -> Data {
+        let codes = Array(Set(v4.map(\.code) + v6.map(\.code))).sorted()
+        var out = Data(Array("FPNGEO03".utf8))
+        func be32(_ v: UInt32) { for s in [24, 16, 8, 0] { out.append(UInt8((v >> UInt32(s)) & 0xFF)) } }
+        func be16(_ v: UInt32) { for s in [8, 0] { out.append(UInt8((v >> UInt32(s)) & 0xFF)) } }
+        be32(UInt32(v4.count))
+        be16(UInt32(codes.count))
+        for c in codes { out.append(contentsOf: Array(c.utf8)) }
+        for r in v4 {
+            be32(r.start)
+            be16(r.span)
+            be16(UInt32(round((r.lat + 90) * 128)))
+            be16(UInt32(round((r.lng + 180) * 128)))
+            out.append(UInt8(codes.firstIndex(of: r.code) ?? 0))
+        }
+        be32(UInt32(v6.count))
+        for r in v6 {
+            out.append(contentsOf: r.start)
+            out.append(UInt8(r.plen))
+            out.append(UInt8(codes.firstIndex(of: r.code) ?? 0))
+        }
+        return out
+    }
+
+    /// IPv6 memakai prefix length, bukan span: satu /32 berisi miliaran alamat,
+    /// dan IP di LUAR prefix itu tidak boleh mewarisi negaranya.
+    func testIPv6LookupUsesPrefixNotSpan() {
+        let blob = makeBlobV3(
+            [row(10 << 24, 0xFF, 1.0, 2.0, "XX")],
+            [Geo6Row(start: GeoIP.ipv6Bytes("2001:db8::")!, plen: 32, code: "AA"),
+             Geo6Row(start: GeoIP.ipv6Bytes("2606:4700::")!, plen: 32, code: "BB")])
+        XCTAssertTrue(GeoIP.install(blob: blob))
+        defer { GeoIP.reset() }
+
+        XCTAssertEqual(GeoIP.lookup("2001:db8::1")?.country, "AA")
+        XCTAssertEqual(GeoIP.lookup("2001:db8:ffff::1")?.country, "AA",
+                       "masih di dalam /32")
+        XCTAssertNil(GeoIP.lookup("2001:db9::1")?.country,
+                     "di luar prefix harus kosong, bukan mewarisi AA")
+        XCTAssertEqual(GeoIP.lookup("2606:4700:1::1")?.country, "BB")
+        // Tabel IPv6 tidak menyimpan koordinat -> pin peta jatuh ke centroid.
+        XCTAssertNil(GeoIP.lookup("2606:4700::1")?.latitude)
+        // IPv4 tetap dilayani tabel pertama, lengkap dengan koordinat kota.
+        XCTAssertEqual(GeoIP.countryCode(forIPv4: "10.0.0.5"), "XX")
+        XCTAssertEqual(GeoIP.lookup("10.0.0.5")?.latitude ?? 0, 1.0, accuracy: 0.02)
+        // Helper literal harus mengenali keduanya, bukan v4 saja.
+        XCTAssertTrue(GeoIP.isIPLiteral("2001:db8::1"))
+        XCTAssertTrue(GeoIP.isIPLiteral("1.2.3.4"))
+        XCTAssertFalse(GeoIP.isIPLiteral("example.com"))
+        XCTAssertNil(GeoIP.lookup("bukan-ip"))
+    }
+
     /// Database asli harus terbaca dan menjawab IP yang sudah diketahui.
     /// Test ini juga menangkap "geoip-country.bin tidak masuk bundle".
     func testBundledDatabaseResolvesKnownAddresses() {
@@ -580,6 +640,13 @@ final class RedesignLogicTests: XCTestCase {
         let bj = GeoIP.lookup("39.103.165.178")
         XCTAssertEqual(bj?.latitude ?? 0, 39.91, accuracy: 0.5)
         XCTAssertEqual(bj?.longitude ?? 0, 116.40, accuracy: 0.5)
+        // IPv6 (format 3): tingkat negara per /32, tanpa koordinat kota.
+        // Dua alamat dari dua negara berbeda supaya pemetaan yang keliru tidak
+        // lolos hanya karena "kebetulan US".
+        XCTAssertEqual(GeoIP.countryCode(for: "240e::1"), "CN")
+        XCTAssertEqual(GeoIP.countryCode(for: "2a01:cb00::1"), "FR")
+        XCTAssertNil(GeoIP.lookup("240e::1")?.latitude,
+                     "IPv6 tidak menyimpan koordinat; pin memakai centroid negara")
     }
 
     func testPrivateAddressesHaveNoRecordInRealDatabase() {

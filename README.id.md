@@ -53,6 +53,8 @@ FreePN **tidak** menjalankan atau menjual server VPN sendiri. Aplikasi ini mengu
 - UI power ring dengan animasi pulse dan timer sesi
 - **Quick Connect** — satu klik ke node terbaik yang diketahui
 - **Auto-reconnect** setelah Mac bangun dari tidur dan saat jaringan berubah
+- **Failover opsional** (Pengaturan) — saat core mati, sambung ke server lain terbaik, bukan server yang sama
+- **Notifikasi opsional** (Pengaturan) untuk peristiwa menyambung ulang / tersambung
 - **Status jujur** — tunnel diverifikasi (proses hidup, Clash API merespons, exit IP dicek lewat core) sebelum aplikasi bilang *Connected*; node mati dilaporkan sebagai error, bukan sukses palsu
 
 ### Server
@@ -60,6 +62,7 @@ FreePN **tidak** menjalankan atau menjual server VPN sendiri. Aplikasi ini mengu
 - Mengumpulkan **ribuan node** dari sumber gratis yang dikelola komunitas
 - Protokol: **Trojan, VMess, Shadowsocks, VLESS (REALITY/uTLS), Hysteria2**, plus HTTP dan SOCKS5
 - Pencarian, filter per protokol dan sumber, kolom yang bisa diurutkan, favorit, aksi per-node
+- **Multi-pilih** (⌘/⇧-klik) untuk ping massal, favoritkan, atau salin share link
 - **Ping** — mode cepat TCP opsional, atau (default) uji end-to-end sungguhan lewat outbound asli; *Ping All* berjalan dengan pengaturan CPU adaptif, batas waktu, progres, dan bisa dibatalkan
 - Node mati ditandai setelah kegagalan nyata, bukan tebakan; duplikat antar-sumber di-dedup
 
@@ -75,20 +78,22 @@ FreePN **tidak** menjalankan atau menjual server VPN sendiri. Aplikasi ini mengu
 - Mode **Inclusive** (hanya aplikasi terpilih yang lewat VPN) dan **Exclusive** (semua lewat VPN kecuali aplikasi terpilih)
 - Aturan per-aplikasi dicocokkan lewat bundle path (ikut menangkap proses helper) dan aturan **per-domain**
 - Pemindai aplikasi, pemilih aplikasi yang sedang berjalan, dan pemilih biner manual
+- **Profil tersimpan** — simpan aturan saat ini dan muat lagi nanti
 - **Change log** mencatat setiap tulisan aturan: apa yang ditulis, kapan, dan kapan berlaku
 
 ### MAC Address
 
 - Lihat daftar antarmuka jaringan, **randomize** ke alamat lokal yang valid, atur MAC **custom**, atau kembalikan ke aslinya
-- Opsi randomize-saat-connect / restore-saat-disconnect
+- Opsi randomize-saat-connect / restore-saat-disconnect (interface yang dipilih di layar ini adalah targetnya)
 - Riwayat dengan pencarian dan filter
 
 ### Lainnya
 
-- **Peta lokasi server** — peta dunia titik-titik yang dirender **sepenuhnya offline** dari tabel GeoIP bawaan
+- **Peta lokasi server** — peta dunia titik-titik yang dirender **sepenuhnya offline** dari tabel GeoIP bawaan (IPv4 dengan koordinat kota, IPv6 tingkat negara)
 - **Traffic** — grafik up/down real-time, total sesi, daftar koneksi aktif (lewat Clash API sing-box)
 - **Menu bar extra** — status, connect, quick connect, ping all, quit
 - **Panel health check** — versi helper, keberadaan core, port, dan perbaikan sekali-klik
+- **Arsip konfigurasi** — ekspor/impor sumber, pengaturan, favorit, aturan split, riwayat MAC, server, dan hasil ping sebagai satu berkas JSON (Pengaturan → Keamanan & Data)
 - UI aplikasi tersedia dalam **Bahasa Indonesia dan English** (bisa diganti langsung)
 - Aksesibilitas: Reduce Transparency / Reduce Motion dihormati, label VoiceOver
 
@@ -178,7 +183,7 @@ sudo ./scripts/install-helper.sh --uninstall   # copot
 > [!NOTE]
 > Pasang ulang helper setelah binary helper berubah. Kalau Connect melaporkan "helper unavailable", pasang lagi atau cek `launchctl print system/com.freepn.helper`.
 
-**Jalankan test** (574 unit test / 35 file: parser, config builder, validasi `sing-box check` sungguhan, keputusan split-tunnel, kejujuran ping, paritas lokalisasi, keamanan helper):
+**Jalankan test** (597 unit test / 35 file: parser, config builder, validasi `sing-box check` sungguhan, keputusan split-tunnel, kejujuran ping, paritas lokalisasi, keamanan helper):
 
 ```bash
 xcodebuild -project FreePN.xcodeproj -scheme FreePN -destination 'platform=macOS' test
@@ -211,7 +216,7 @@ FreePN/                   Sumber aplikasi
   Vendor/DotMap/          renderer peta titik-titik MIT (vendored)
 FreePNHelper/             daemon XPC root (jalankan core, MAC spoofing)
 Shared/                   protokol XPC, logika split-tunnel, validator
-FreePNTests/              35 file test / 574 test
+FreePNTests/              35 file test / 597 test
 scripts/                  build-core · run-local · install-helper · make-dmg · notarize · geoip
 DECISIONS.md              catatan rekayasa — 98 keputusan terdokumentasi
 LICENSES/                 lisensi pihak ketiga dan atribusi

@@ -5702,3 +5702,158 @@ identik dengan config yang berhasil, begitu `allowInsecure` dinyalakan.
 
 Yang tersisa dari perkiraan itu: yang perlu ditampilkan adalah penyebab dari log,
 bukan kesimpulan dari saya.
+
+---
+
+## D99-D105 (17-Des-2026) — Hardening, fitur besar, dan pemecahan AppState
+
+Catatan: penomoran melewati entri yang sudah dipakai ulang di masa lalu (D80-D85
+muncul dua kali); yang penting adalah judulnya, bukan angkanya.
+
+## D99 — Hardening helper, race XPC, dan setelan yang tadinya mati
+
+**Latar.** Audit menyeluruh (21.600 baris Swift) menemukan beberapa bug kritis
+dan fitur yang dijanjikan UI/README tapi tidak pernah jalan.
+
+**Yang diperbaiki.**
+
+1. **Race double-resume `CheckedContinuation`** di `stopHelperCore` dan
+   `HealthCheck.helperVersion`: `var done` dibaca-tulis dari thread berbeda.
+   Sekarang satu `ResumeGuard<Value>` generik yang di-lock (pola one-shot:
+   resume hanya sekali).
+2. **Callback XPC MAC menyentuh UI dari thread non-main.** `MacSpoofClient`
+   memindahkan setiap reply ke main thread dan membungkusnya dengan
+   `ReplyOnce` (tepat sekali + timeout 8 dtk).
+3. **Split Tunneling kehilangan daftar app.** Buffer editor diisi dari
+   `activeApps` (kosong saat sakelar split mati), lalu disimpan kembali lewat
+   `replaceActive`. Menyalakan sakelar lalu Save menghapus daftar tersimpan.
+   Sekarang `modeApps`/`modeDomains` (milik mode, tidak tergantung sakelar)
+   yang dipakai untuk mengisi dan membandingkan.
+4. **ALPN tidak pernah ditulis ke config.** Parser, form manual, dan encoder
+   membawanya, tapi `SingBoxConfigBuilder` membuangnya.
+5. **Installer helper**: skrip staging pindah dari `/tmp` ke temp privat user
+   (TOCTOU eksekusi sebagai root), log launchd pindah ke `/var/log` (symlink
+   LPE), dan skrip MENOLAK build Debug helper (helper Debug mempercayai semua
+   klien XPC).
+6. **`restoreMAC` diimplementasikan.** Helper menyimpan MAC asli pertama kali
+   di berkas root-owned; sebelumnya perintah itu selalu membalas gagal.
+7. **Setelan mati dihidupkan.** "Tampilkan IP publik" sekarang mengatur
+   tampilan (verifikasi IP lewat tunnel tetap berjalan); acak/pulihkan MAC
+   otomatis bekerja lewat interface target yang dipilih di layar MAC.
+8. **Reconnect saat wake / perubahan jaringan**: `NWPathMonitor` dulu no-op dan
+   tidak ada observer wake sama sekali.
+9. **Optimasi**: `ifconfig` keluar dari main thread, `system_profiler` sekali
+   jalan, `SO_REUSEADDR` di probe port, hasil ping dipersistensi (TTL 7 hari),
+   cache DNS GeoIP ber-TTL, parser Clash mengimplikasikan TLS untuk REALITY,
+   `sing-box check` mengumpulkan output lewat box ber-lock.
+10. **Hardened Runtime** diaktifkan untuk Release app + helper.
+
+**Verifikasi.** 584 test (0 gagal), Release build sukses, dan
+`codesign -d --verbose=4` menunjukkan `flags=0x10000(runtime)` di kedua binary.
+
+## D100 — Failover opsional + notifikasi
+
+**Keputusan.** Failover adalah **opsi di Settings, default MATI**
+(`AppSettings.autoFailover`).
+`ConnectionManager.reconnectTarget` sejak lama menyatakan alasan untuk TIDAK
+pindah node saat reconnect (exit IP berubah, stream terputus), jadi fitur ini
+tidak boleh menjadi perilaku bawaan. Saat dinyalakan:
+
+- `AppState.failoverChoice(among:ping:excluding:)` memilih node terbaik selain
+  yang gagal, dengan preferensi yang sama seperti Quick Connect (terbukti hidup
+  dulu, lalu belum diuji, terakhir yang terbukti mati).
+- `ConnectionManager.nextFailoverNode` adalah closure yang diisi `AppState`:
+  ConnectionManager tidak tahu daftar node maupun hasil ping, dan pemisahan itu
+  dipertahankan.
+
+**Notifikasi** (`AppSettings.notificationsEnabled`, default mati) memakai
+`UNUserNotificationCenter`; izin baru diminta saat opsi dinyalakan dan peristiwa
+pertama terjadi. Yang dikirim: menyambung ulang (termasuk failover) dan
+tersambung. Bukan setiap error: pesan error detail bisa panjang dan bukan
+sesuatu yang berguna di layar kunci.
+
+## D101 — Arsip konfigurasi penuh (ekspor/impor)
+
+**Keputusan.** Satu berkas JSON (`ConfigArchive`) berisi sumber, pengaturan,
+favorit, aturan split (termasuk sakelar), riwayat MAC, dan OPSIONAL nodes+ping.
+`format` diberi angka; arsip dari versi yang lebih baru DITOLAK, bukan
+ditafsirkan.
+
+- `nodes`/`ping` ikut karena tanpa itu memulihkan arsip di mesin tanpa jaringan
+  menghasilkan daftar kosong sampai refresh pertama.
+- Decoder toleran per bagian: satu bagian rusak tidak boleh membuang arsip.
+- Impor MENGGANTI semua data user (dengan konfirmasi yang menyebutkan cakupannya)
+  dan membuang pilihan/filter yang menunjuk data lama.
+- UI di kartu Keamanan & Data, bersebelahan dengan Reset.
+
+## D102 — Profil Split Tunneling
+
+**Keputusan.** Preset bernama (`SplitProfile`) disimpan di
+`split_profiles.json`, berisi `SplitTunnelConfig` utuh.
+
+- Memuat profil hanya MENGISI buffer editor; user tetap menekan Save. Itu
+  konsisten dengan transaksi simpan layar ini dan tidak bisa membuang
+  perubahan yang belum disimpan.
+- Nama yang sama (tanpa peduli huruf besar/kecil) menggantikan profil lama.
+- Menu profil ditaruh di header, bukan baris baru: layar ini sudah penuh
+  section tinggi tetap dan tabel aplikasi punya tinggi minimum.
+
+## D103 — Multi-select tabel Server
+
+**Keputusan.** `AppState.serverSelection` menyimpan baris terpilih; klik biasa =
+satu baris, ⌘ = toggle, ⇧ = rentang (`AppState.rangeSelection`, murni & diuji).
+Bar aksi massal muncul hanya saat ada pilihan: Ping terpilih, Favoritkan, Salin
+link, Batal pilih.
+
+- `serverSelection` bukan `selectedNodeID`: yang pertama adalah "baris yang
+  dicentang di tabel", yang kedua "node yang tampil di kartu Sambung".
+- Saat node/sumber dihapus, `detachNodes` juga membersihkan pilihan.
+
+## D104 — Memecah AppState.swift
+
+**Latar.** `AppState.swift` mencapai 2.096 baris dan memuat ping, refresh,
+sumber, manual group, arsip, dan persistensi sekaligus.
+
+**Keputusan.** Method dipindah ke extension di file terpisah:
+`AppState+Ping.swift`, `AppState+Refresh.swift`, `AppState+Sources.swift`.
+Properti tersimpan TETAP di deklarasi utama (Swift tidak mengizinkan stored
+property di extension), dan yang direferensikan lintas file diubah dari
+`private` menjadi internal (dengan komentar di tempatnya).
+
+Hasil: `AppState.swift` 1.045 baris, sisanya terbagi ~350-370 baris per file.
+Ini pemecahan BERKAS, bukan restrukturisasi kepemilikan state: memecah AppState
+menjadi beberapa store terpisah akan mengubah hampir setiap view dan itu
+pekerjaan tersendiri, bukan perbaikan yang bisa diverifikasi di putaran ini.
+
+**Verifikasi.** Build + seluruh 584 test lulus.
+
+## D105 — GeoIP IPv6: tabel negara per /32, bukan kota penuh
+
+**Latar.** Database GeoIP hanya berisi IPv4, jadi node ber-host IPv6 literal
+tidak pernah dapat bendera maupun pin peta.
+
+**Temuan yang menentukan.** Trie MaxMind berbagi subtree antar-kedalaman (DAG),
+sehingga enumerasi penuh IPv6 menghasilkan **12.717.748 blok** setelah digabung
+(292 MB) — padahal `node_count` seluruh trie hanya 4,2 juta. Memuat itu ke
+bundle bukan pilihan.
+
+**Keputusan.**
+
+1. Format berkas naik ke `FPNGEO03`: header + tabel IPv4 yang sama PERSIS, lalu
+   `count6` + record 18 byte (`start 16 | plen 1 | idx 1`). Reader TETAP bisa
+   membaca `FPNGEO02` (file lama dan test sintetis yang sudah ada).
+2. IPv6 diagregasi **per /32** berisi negara dominan (berbobot jumlah alamat).
+   Satu /32 = satu alokasi RIR/ISP, jadi level itu masuk akal untuk negara.
+   Koordinat TIDAK disimpan: kota tidak bisa dijamin di level /32, jadi pin peta
+   jatuh ke centroid negara (jalur fallback yang sudah ada).
+3. /32 yang negara dominannya < 90% DIBUANG (8.626 dari 109.240). Blok
+   anycast/multinasional tidak menampilkan bendera yang salah dengan yakin.
+4. Host IPv6 literal kini ikut di kolom negara, pengayaan, dan pin peta
+   (`GeoIP.isIPLiteral` menggantikan `isIPv4Literal` di semua jalur).
+
+**Hasil terukur.** 2.409.577 record IPv4 + 100.614 record IPv6 = **27,01 MB**
+(sebelumnya 26,5 MB untuk IPv4 saja). Diverifikasi: `240e::1` -> CN,
+`2a01:cb00::1` -> FR, `2001:4860:4860::8888` -> US, `2001:db8::1` -> kosong.
+
+**Batas yang disadari.** Di blok multinasional, satu alamat bisa berada di
+negara minoritas. Ini aproksimasi yang didokumentasikan, bukan klaim presisi.

@@ -201,7 +201,7 @@
 "sect_mac" = "MAC Address";
 "sect_security" = "Keamanan & Privasi";
 "sect_subscription" = "Subscription";
-"show_ip" = "Tampilkan IP publik (privasi: default mati)";
+"show_ip" = "Tampilkan IP publik di app";
 "show_node_port" = "Tampilkan port di kolom IP (ip:port)";
 "split_mode" = "Mode";
 "status_connected" = "Tersambung";
@@ -441,7 +441,7 @@
 "show_node_port_note" = "Tampilkan ip:port di daftar server, bukan ip saja.";
 "hide_dead_note" = "Sembunyikan server yang sudah terbukti tidak punya internet.";
 "auto_reconnect_note" = "Sambung kembali saat Mac bangun atau jaringan berubah.";
-"show_ip_note" = "Tampilkan alamat IP publik Anda. Mati secara bawaan demi privasi.";
+"show_ip_note" = "Tampilkan IP keluar setelah tersambung. Pengecekannya lewat terowongan VPN; IP asli Anda tidak pernah dikirim.";
 "launch_login_note" = "Jalankan FreePN otomatis saat Anda login.";
 "adaptive_concurrency_note" = "Sesuaikan pekerjaan paralel dengan beban CPU sebenarnya.";
 "mac_random_connect_note" = "Acak alamat MAC saat sambung.";
@@ -511,3 +511,40 @@
 "manual_edit_cancel" = "Batal Ubah";
 "manual_edit_saved" = "Server diperbarui";
 "error_core_reason" = "Sebab dari core:";
+
+"auto_failover" = "Pindah server saat gagal";
+"auto_failover_note" = "Saat core mati, sambung ke server lain yang terbaik, bukan server yang sama. Catatan: ini mengganti IP keluar Anda.";
+"notifications" = "Notifikasi";
+"notifications_note" = "Notifikasi macOS saat VPN menyambung ulang atau tersambung.";
+"notif_reconnect_title" = "FreePN menyambung ulang";
+"notif_reconnect_body" = "Menyambung ke %@";
+"notif_connected_title" = "FreePN tersambung";
+"notif_connected_body" = "Trafik sekarang lewat %@";
+
+"action_export" = "Ekspor konfigurasi…";
+"action_import" = "Impor konfigurasi…";
+"config_archive_note" = "Mencadangkan sumber, pengaturan, favorit, aturan split, riwayat MAC, server, dan hasil ping ke satu berkas JSON. Jaga kerahasiaannya: berkas ini memuat kredensial.";
+"config_export_ok" = "Tersimpan";
+"config_import_ok" = "Konfigurasi diimpor.";
+"config_import_invalid" = "Berkas ini bukan konfigurasi FreePN (atau berasal dari versi yang lebih baru).";
+"config_import_confirm_title" = "Ganti semua data FreePN?";
+"config_import_confirm_message" = "Sumber, pengaturan, favorit, aturan split, riwayat MAC, server, dan hasil ping akan diganti oleh isi arsip. Tindakan ini tidak bisa dibatalkan.";
+
+"split_profile_title" = "Profil";
+"split_profile_empty" = "Belum ada profil tersimpan";
+"split_profile_save" = "Simpan saat ini sebagai profil…";
+"split_profile_delete" = "Hapus profil";
+"split_profile_apply_help" = "Muat profil ke editor, lalu tekan Simpan.";
+"split_profile_save_title" = "Simpan profil split";
+"split_profile_name" = "Nama profil";
+"split_profile_save_note" = "Menyimpan mode, sakelar, app, dan domain saat ini. Memuatnya nanti hanya mengisi editor sampai Anda menekan Simpan.";
+
+"split_add_app" = "Tambah app dari yang sedang berjalan atau pilih executable";
+"split_no_running_apps" = "Tidak ada app yang sedang berjalan";
+"split_pick_executable" = "Pilih executable…";
+
+"servers_selected" = "%d dipilih";
+"ping_selected" = "Ping terpilih";
+"favorite_selected" = "Favoritkan";
+"copy_links" = "Salin link";
+"action_clear_selection" = "Batal pilih";

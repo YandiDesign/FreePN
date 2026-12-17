@@ -1409,7 +1409,7 @@ struct ServerWorldMap: View {
         // ulang (D61).
         let pinID = node.id
         let label = CountryInfer.displayName(for: node.countryCode)
-        if GeoIP.isIPv4Literal(node.host),
+        if GeoIP.isIPLiteral(node.host),
            let hit = GeoIP.lookup(node.host),
            let lat = hit.latitude, let lng = hit.longitude {
             return [MapPin(id: pinID, lat: lat, lng: lng, color: Palette.mint,

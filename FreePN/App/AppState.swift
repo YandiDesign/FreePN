@@ -62,7 +62,13 @@ public final class AppState: ObservableObject {
     @Published public var ping: [String: PingResult] = [:] { didSet { invalidateDerived() } }
     @Published public var favorites: Set<String> = []
     @Published public var selectedNodeID: String? { didSet { invalidateDerived() } }
+    /// Baris Server yang dipilih untuk aksi massal (⌘-klik / ⇧-klik).
+    /// Terpisah dari `selectedNodeID`: yang itu "node yang ditampilkan di kartu
+    /// Sambung", yang ini "baris yang sedang dicentang user di tabel".
+    @Published public var serverSelection: Set<String> = []
     @Published public var split: SplitTunnelConfig = SplitTunnelConfig()
+    /// Profil Split Tunneling yang disimpan user (preset).
+    @Published public var splitProfiles: [SplitProfile] = []
     @Published public var settings: AppSettings = AppSettings() { didSet { invalidateDerived() } }
     // MARK: - Log ping (D93)
 
@@ -74,7 +80,7 @@ public final class AppState: ObservableObject {
     @Published public private(set) var pingLog: [PingLogEntry] = []
 
     /// Ringkasan putaran ping yang sedang berjalan / terakhir selesai.
-    @Published public private(set) var pingSummary: PingRunSummary? = nil
+    @Published public internal(set) var pingSummary: PingRunSummary? = nil
 
     /// Batas baris log. 1.000 cukup untuk satu putaran penuh tanpa membuat
     /// array tumbuh tanpa henti.
@@ -125,7 +131,7 @@ public final class AppState: ObservableObject {
     /// Ditetakkan `cancelPingAll()`. Tidak `@Published` karena tidak pernah
     /// dibaca view — hanya oleh loop refill `pingAllFast`, yang berjalan di
     /// actor ini juga, jadi perubahan field biasa langsung terlihat.
-    private var pingFastCancelled = false
+    var pingFastCancelled = false
     /// True selama pengayaan negara (resolusi DNS untuk host domain) berjalan.
     @Published public var isEnrichingCountries = false
 
@@ -157,12 +163,36 @@ public final class AppState: ObservableObject {
         SplitChangeLog.save(splitChanges)
     }
 
+    // MARK: - Profil Split Tunneling
+
+    /// Simpan keadaan split saat ini sebagai profil bernama.
+    ///
+    /// Nama yang sama (tanpa peduli huruf besar/kecil) MENGGANTI profil lama:
+    /// dua profil bernama sama tidak bisa dibedakan di daftar dan salah satunya
+    /// selalu tak terjangkau.
+    @discardableResult
+    public func saveSplitProfile(name: String) -> SplitProfile? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let profile = SplitProfile(name: trimmed, config: split)
+        splitProfiles.removeAll { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }
+        splitProfiles.append(profile)
+        persist(onlySplitProfiles: true)
+        return profile
+    }
+
+    public func deleteSplitProfile(id: UUID) {
+        splitProfiles.removeAll { $0.id == id }
+        persist(onlySplitProfiles: true)
+    }
+
     /// Wrapper tipis untuk `SplitMode.usesVPN` — definisi tunggal-nya
     /// hidup di Shared supaya bisa diuji tanpa actor.
     public nonisolated static func usesVPN(appIsListed: Bool, mode: SplitMode) -> Bool {
         mode.usesVPN(appIsListed: appIsListed)
     }
-    private let service = SubscriptionService()
+    /// Satu instance layanan unduhan; dipakai juga dari AppState+Refresh.swift.
+    let service = SubscriptionService()
     /// Satu-satunya cara menguji node: benar-benar menembak `generate_204`
     /// lewat node tersebut. Tidak ada lagi tahap ping TCP sebelumnya (D50).
     public let probe = InternetProbe()
@@ -180,6 +210,7 @@ public final class AppState: ObservableObject {
     /// menit harus diulang dari nol. `PingResult` sudah punya decoder toleran
     /// untuk file ini sejak lama — store-nya saja yang hilang.
     private let pingStore = JSONStore<[String: PingResult]>(filename: "ping.json")
+    private let splitProfilesStore = JSONStore<[SplitProfile]>(filename: "split_profiles.json")
 
     /// Umur maksimum satu verdict ping yang masih ditampilkan setelah restart.
     ///
@@ -207,6 +238,14 @@ public final class AppState: ObservableObject {
         applyCPUPolicy()
         applyLanguage()
         relayChildChanges()
+        // Failover: ConnectionManager tidak boleh tahu daftar node atau hasil
+        // ping (itu milik AppState), jadi ia meminta kandidat lewat closure ini.
+        // [weak self] karena ConnectionManager adalah properti AppState.
+        connection.nextFailoverNode = { [weak self] failed in
+            guard let self else { return nil }
+            return Self.failoverChoice(among: self.nodes, ping: self.ping,
+                                       excluding: failed.id)
+        }
         // Riwayat split dibaca sinkron dan kecil (maks 100 entri, ~30 KB).
         // Tidak lewat `hydrationTask` seperti store lain karena panel log di
         // Split Tunneling bisa terbuka sebelum hidrasi selesai, dan log yang
@@ -216,24 +255,6 @@ public final class AppState: ObservableObject {
         loadPersistedState()
     }
 
-    /// Buang cache feed lama (`subcache/`) sekali saja, di luar main actor.
-    ///
-    /// D90: app tidak pernah menulis folder itu lagi — feed selalu dari
-    /// jaringan — tapi versi lama meninggalkan 400+ berkas dari sumber yang
-    /// sudah dihapus (±190 MB) dan tidak pernah membersihkannya. Menghapus
-    /// 400 berkas di `@MainActor init` akan menahan frame pertama, jadi
-    /// jalannya dititipkan ke `Task.detached` dengan prioritas `.utility`.
-    ///
-    /// URL-nya disalin di sini (actor utama) supaya worker tidak membaca
-    /// `AppStorage.overrideDirectory` — `static var` yang bisa diganti test
-    /// kapan saja. Kegagalan sengaja diabaikan: tanpa cache, app tetap jalan;
-    /// yang hilang cuma ±190 MB yang tidak pernah terpakai lagi.
-    private func purgeLegacyCache() {
-        let dir = AppStorage.legacyCacheDirectory
-        Task.detached(priority: .utility) {
-            AppStorage.purgeLegacySubscriptionCache(at: dir)
-        }
-    }
 
     /// Baca semua store dari disk di luar main actor, lalu pasang ke state.
     private func loadPersistedState() {
@@ -246,9 +267,10 @@ public final class AppState: ObservableObject {
             async let savedSplit = splitStore.loadAsync(defaultValue: SplitTunnelConfig())
             async let savedMAC = macHistoryStore.loadAsync(defaultValue: [MACHistoryEntry]())
             async let savedPing = pingStore.loadAsync(defaultValue: [String: PingResult]())
+            async let savedProfiles = splitProfilesStore.loadAsync(defaultValue: [SplitProfile]())
 
-            let (n, src, fav, cfg, sp, mac, sping) = await (savedNodes, savedSources, savedFavorites,
-                                                      savedSettings, savedSplit, savedMAC, savedPing)
+            let (n, src, fav, cfg, sp, mac, sping, profiles) = await (savedNodes, savedSources, savedFavorites,
+                                                      savedSettings, savedSplit, savedMAC, savedPing, savedProfiles)
             guard self.isHydrating == false else { return }
             self.isHydrating = true
             defer { self.isHydrating = false }
@@ -273,28 +295,18 @@ public final class AppState: ObservableObject {
             }
             self.split = split
             self.macHistory = mac
+            self.splitProfiles = profiles
             self.rebuildSourceNames()
             self.rebuildNodeIndex()
             self.connection.autoReconnect = cfg.autoReconnect
+            self.connection.autoFailover = cfg.autoFailover
+            self.connection.notificationsEnabled = cfg.notificationsEnabled
             self.applyUIScale()
             self.applyCPUPolicy()
             self.applyLanguage()
         }
     }
 
-    /// Hitung ulang `keptCount` tanpa mengubah `nodes`.
-    ///
-    /// `resort(all:)` juga menulis ulang `nodes` (dedup + urutan), dan itu
-    /// berlebihan untuk perbaikan label: yang perlu diperbarui cuma angka per
-    /// sumber supaya kolom "Keterangan" dan filter dropdown tidak lagi
-    /// menampilkan "0 / semua duplikat".
-    private func resortCountsOnly() {
-        var kept: [String: Int] = [:]
-        for n in nodes { kept[n.sourceID, default: 0] += 1 }
-        var srcs = sources
-        for i in srcs.indices { srcs[i].keptCount = kept[srcs[i].id] ?? 0 }
-        sources = srcs
-    }
 
     /// Task pembacaan store yang sedang berjalan.
     ///
@@ -393,7 +405,7 @@ public final class AppState: ObservableObject {
     /// `selectedNode` dipanggil dari dalam `body` (node yang direkomendasikan
     /// di kartu utama), jadi linear scan atas 16.000 node berjalan tiap frame —
     /// dan sekali lagi di `recommendedNode` (D61).
-    private var nodeIndex: [String: ProxyNode] = [:]
+    var nodeIndex: [String: ProxyNode] = [:]
     private func rebuildNodeIndex() {
         nodeIndex = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -406,7 +418,7 @@ public final class AppState: ObservableObject {
     }
     private var sourceNames: [String: String] = [:]
     private var sourceURLs: [String: String] = [:]
-    private func rebuildSourceNames() {
+    func rebuildSourceNames() {
         sourceNames = Dictionary(sources.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         sourceURLs = Dictionary(sources.map { ($0.id, $0.url) }, uniquingKeysWith: { a, _ in a })
     }
@@ -461,6 +473,7 @@ public final class AppState: ObservableObject {
         favStore.save(Array(favorites)); settingsStore.save(settings)
         splitStore.save(split); macHistoryStore.save(macHistory)
         pingStore.save(ping)
+        splitProfilesStore.save(splitProfiles)
         rebuildSourceNames()
     }
 
@@ -508,6 +521,65 @@ public final class AppState: ObservableObject {
         pingStore.save(ping)
     }
 
+    public func persist(onlySplitProfiles: Bool) {
+        guard onlySplitProfiles else { return }
+        splitProfilesStore.save(splitProfiles)
+    }
+
+    // MARK: - Arsip konfigurasi (ekspor / impor)
+
+    /// Rakit arsip dari state saat ini.
+    public func makeArchive() -> ConfigArchive {
+        ConfigArchive(
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+            sources: sources,
+            settings: settings,
+            // Diurutkan supaya berkas arsipnya stabil (dua ekspor dari data
+            // yang sama menghasilkan berkas yang sama persis).
+            favorites: Array(favorites).sorted(),
+            split: split,
+            macHistory: macHistory,
+            nodes: nodes,
+            ping: ping)
+    }
+
+    /// Terapkan arsip hasil impor. `false` = format tidak dikenal / lebih baru.
+    ///
+    /// Ini MENGGANTI semua data user: sumber, pengaturan, favorit, aturan
+    /// split, riwayat MAC, dan node+ping bila arsip memuatnya. Node lama
+    /// dibuang kalau arsip tidak membawa node: `sourceID`-nya bisa menunjuk
+    /// sumber yang sudah tidak ada, dan daftar campuran lama-baru lebih
+    /// membingungkan daripada daftar kosong yang jujur.
+    @discardableResult
+    public func importArchive(_ archive: ConfigArchive) -> Bool {
+        guard archive.isReadable else { return false }
+        sources = archive.sources
+        settings = archive.settings
+        favorites = Set(archive.favorites)
+        split = archive.split
+        macHistory = archive.macHistory
+        nodes = archive.nodes ?? []
+        ping = archive.ping ?? [:]
+        // Pilihan dan filter lama menunjuk data yang sudah tidak ada.
+        selectedNodeID = nil
+        sourceFilter = nil
+        protoFilter = nil
+        searchText = ""
+        clearPingLog()
+        connection.autoReconnect = settings.autoReconnect
+        connection.autoFailover = settings.autoFailover
+        connection.notificationsEnabled = settings.notificationsEnabled
+        applyUIScale()
+        applyCPUPolicy()
+        applyLanguage()
+        // `sourceNames` TIDAK ikut ter-update oleh didSet `sources`, jadi ini
+        // wajib. `nodeIndex` tidak perlu dipanggil ulang: didSet `nodes` sudah
+        // membangunnya.
+        rebuildSourceNames()
+        persist()
+        return true
+    }
+
     /// Efek samping yang bergantung pada `settings` saja. Dipisah supaya
     /// `applyUIScale()`/`applyCPUPolicy()` tidak lagi jalan di setiap
     /// `persist()` — keduanya menulis state global dan memulai/menghentikan
@@ -537,40 +609,9 @@ public final class AppState: ObservableObject {
         Theme.uiScale = CGFloat(AppUIScale.factor(settings.uiScalePercent))
     }
 
-    private var refreshTimer: Timer?
-    private var lastRefreshHours: Int = -1
+    var refreshTimer: Timer?
+    var lastRefreshHours: Int = -1
 
-    /// Dipanggil sekali saat UI utama muncul: fetch otomatis bila kosong + timer berkala.
-    public func startAutoRefreshIfNeeded() {
-        lastRefreshHours = settings.autoRefreshHours
-        scheduleAutoRefresh()
-        // `nodes` masih kosong SELALU di titik ini — `loadPersistedState` baru
-        // mulai dan baru selesai nanti. Tanpa await di sini, cabang "fetch
-        // otomatis" selalu diambil dan berjalan melawan `builtIn()`.
-        // Setelah hydration, keputusannya diulang dengan data yang benar.
-        Task { [weak self] in
-            guard let self else { return }
-            await self.waitForHydration()
-            if self.nodes.isEmpty {
-                await self.refreshAll()
-            } else if self.nodes.contains(where: { ($0.countryCode ?? "").isEmpty }) {
-                // Naik versi: `nodes.json` yang sudah ada belum punya negara, dan
-                // kolom Country akan kosong sampai user menekan Refresh sendiri.
-                // Pengayaan jauh lebih murah daripada refresh — tanpa satu pun
-                // unduhan feed — jadi jalankan saja diam-diam saat app dibuka.
-                await self.enrichCountries()
-            }
-        }
-    }
-
-    public func scheduleAutoRefresh() {
-        refreshTimer?.invalidate(); refreshTimer = nil
-        let h = settings.autoRefreshHours
-        guard h > 0 else { return }
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(h) * 3600, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in await self?.refreshAll() }
-        }
-    }
 
     public func applyLanguage() {
         if let langs = L10n.appleLanguages(for: settings.language) {
@@ -588,7 +629,7 @@ public final class AppState: ObservableObject {
     /// `SubscriptionService.fetchOne` adalah kode mati karena tidak ada yang
     /// pernah membatalkan task-nya. Satu-satunya jalan keluar user adalah
     /// menutup app.
-    private var refreshTask: Task<Void, Never>?
+    var refreshTask: Task<Void, Never>?
 
     /// Progres unduhan yang tampil di layar: "3/15" per sumber.
     ///
@@ -597,390 +638,9 @@ public final class AppState: ObservableObject {
     /// indikator — dia cuma memberi tahu bahwa ada sesuatu yang salah.
     @Published public var refreshProgress: String? = nil
 
-    /// Batalkan refresh yang sedang berjalan.
-    public func cancelRefresh() {
-        refreshTask?.cancel()
-        refreshTask = nil
-        refreshProgress = nil
-        isRefreshing = false
-    }
-
-    public func refreshAll() async {
-        // WAJIB: tanpa ini, snapshot `sources` bisa diambil dari daftar
-        // placeholder yang belum selesai dimuat dari disk (D66).
-        await waitForHydration()
-        // D92: tanpa sumber aktif, tidak ada yang bisa diunduh. Refresh kosong
-        // hanya menjalankan satu putaran penuh `resort` + `enrichCountries`
-        // atas nol node — dan di layar itu terbaca sebagai "sedang bekerja"
-        // padahal tidak ada yang terjadi.
-        guard sources.contains(where: { $0.isEnabled }) else { return }
-        // Jangan tumpuk dua refresh bersamaan (mis. auto + manual).
-        if isRefreshing { return }
-        isRefreshing = true
-        let work = Task { [weak self] in guard let self else { return }; await self.performRefreshAll() }
-        refreshTask = work
-        await work.value
-        refreshTask = nil
-        refreshProgress = nil
-        isRefreshing = false
-        persist()
-    }
-
-    private func performRefreshAll() async {
-        // Mulai dari kosong agar hasil lama yang basi tidak menumpuk;
-        // tiap sumber yang selesai langsung digabung + tampil.
-        var all: [ProxyNode] = []
-        let svc = self.service
-        let snap = sources
-        // Node MANUAL wajib selamat dari refresh. Grup manual dilewati
-        // fetch (D93, url-nya kosong) TAPI `resort(all:)` di bawah mengganti
-        // SELURUH `nodes` dengan `all` — jadi tanpa snapshot ini, setiap
-        // refresh MENGHAPUS akun manual user dari daftar DAN dari disk
-        // (persist menyimpan `nodes`). Kasus nyata: 13 akun grup "Spesial"
-        // hilang total (nodes.json + .bak kosong) setelah tambah sumber
-        // online yang fetch-nya gagal.
-        let manualSnapshot = nodes.filter { n in
-            snap.contains { $0.id == n.sourceID && $0.isManualGroup }
-        }
-        await withTaskGroup(of: (String, SubscriptionService.FetchOutcome?, String?).self) { group in
-            // Yang dikembalikan ke loop adalah ID sumber, BUKAN indeks.
-            // Sebelumnya `idx` dipakai untuk menulis `srcs[idx]` ke daftar yang
-            // dibaca ULANG (`self.sources`) di dalam loop: kalau daftar itu
-            // berubah selama await (sumber ditambah/diubah), angka/status
-            // ditulis ke sumber yang SALAH, dan node tetap memakai ID basi.
-            // Dicari by ID: kalau sumbernya hilang saat itu, hasil dibuang —
-            // lebih baik daripada mengaitkan node ke sumber lain.
-            // D93: grup manual dilewati. `url`-nya kosong, jadi `fetchOne`
-            // akan mencoba lalu gagal dan menandainya `unavailable` — kontennya
-            // baik-baik saja, cuma memang tidak ada yang perlu diunduh.
-            for s in snap where s.isEnabled && !s.isManualGroup {
-                group.addTask {
-                    if Task.isCancelled { return (s.id, nil, "Cancelled") }
-                    let r = await svc.fetchOne(s)
-                    return (s.id, r.0, r.1)
-                }
-            }
-            for await (sid, out, err) in group {
-                if Task.isCancelled { group.cancelAll(); break }
-                var srcs = self.sources
-                guard let i = srcs.firstIndex(where: { $0.id == sid }) else { continue }
-                if let out = out {
-                    srcs[i].nodeCount = out.nodes.count
-                    srcs[i].lastUpdated = out.fetchedAt
-                    srcs[i].status = .ok
-                    // "N tidak didukung" BUKAN kegagalan — jangan lagi dipakarkan
-                    // ke lastError (UI menampilkannya merah seperti error).
-                    srcs[i].unsupportedCount = out.unsupported
-                    srcs[i].unusableCount = out.unusable
-                    // Sukses = hasil dari jaringan, apa pun hasilnya. Tidak ada
-                    // lagi jalur "dilayani dari salinan lokal", jadi tidak ada
-                    // alasan menuliskan apa pun ke `lastError` (D90).
-                    srcs[i].lastError = nil
-                    all += out.nodes
-                } else if err != "Cancelled" {
-                    srcs[i].status = .unavailable
-                    srcs[i].lastError = err
-                }
-                self.sources = srcs
-                // Manual ikut di tiap putaran (bukan cuma di akhir) supaya
-                // daftar tidak berkedip kehilangan akun manual selama fetch
-                // berjalan. Hanya grup yang MASIH ADA yang dipertahankan —
-                // user bisa menghapus grup manual di tengah refresh, dan
-                // yang dihapus tidak boleh hidup lagi dari snapshot.
-                let liveManualIDs = Set(self.sources.filter { $0.isManualGroup }.map(\.id))
-                resort(all: Self.refreshMerge(fetched: all,
-                                              manualSnapshot: manualSnapshot,
-                                              liveManualIDs: liveManualIDs))
-            }
-        }
-        // D91: `isRefreshing` sudah diturunkan oleh `refreshAll` SEBELUM
-        // `enrichCountries` dipanggil. Sebelumnya `defer` di dalam fungsi ini
-        // baru berjalan setelah enrichment selesai, jadi spinner tetap
-        // berputar selama pekerjaan yang sama sekali bukan refresh.
-        await enrichCountries()
-    }
-
-    /// Pengayaan negara untuk node yang countryCode-nya masih kosong.
-    ///
-    /// Parser sudah melakukan lookup sinkron (nama node lalu GeoIP atas IP
-    /// literal), tapi ada dua kelompok yang tetap tertinggal:
-    ///
-    /// 1. **Host IP literal milik pengguna yang sudah ada.** `nodes.json`
-    ///    versi lama terisi penuh node tanpa negara; menunggu refresh
-    ///    pertama_artinya upgradeVisible kosong_country selama berhari-hari.
-    ///    Jalur ini gratis — binary search, tanpa jaringan.
-    /// 2. **Host domain** (~30% node). Satu-satunya jalan mendapatkan lokasi
-    ///    yang jujur adalah resolve DNS lalu GeoIP atas IP hasilnya. Tetap
-    ///    lokal: query ke resolver sistem, tidak ada API pihak ketiga, dan
-    ///    tidak pernah mengirim IP tunnel user ke mana pun.
-    ///
-    /// Hasil disimpan ke `countryCode` (dan ke cache koordinat supaya pin
-    /// peta ikut tepat) lalu dipersistensi — jadi hanya dibayar sekali.
-    ///
-    /// `budget` membatasi durasi: satu refresh tidak boleh menggantung. Sisa
-    /// host yang belum sempat diselesaikan tidak hilang — refresh berikutnya
-    /// melanjutkan dari situ karena hasil sebelumnya sudah tersimpan.
-    public func enrichCountries(limit: Int = 1_500, budget: TimeInterval = 45) async {
-        guard !isEnrichingCountries else { return }
-        isEnrichingCountries = true
-        defer { isEnrichingCountries = false }
-        let deadline = Date().addingTimeInterval(budget)
-        var changedAny = false
-
-        // Putaran 1 — host IP literal: binary search murni, tanpa jaringan.
-        //
-        // Sekali jalan atas semua node, tanpa `limit` dan tanpa perulangan.
-        // Batas tidak berguna di sini: kerja ini gratis (~22 langkah per
-        // lookup di atas mmap), dan MORE yang penting — memakai `limit`
-        // dengan target yang "belum bisa di-resolve" akan membuat host
-        // tersebut memenuhi kuota selamanya, sedangkan host yang sebenarnya
-        // punya negara di urutan berikutnya tidak pernah ikut diperiksa.
-        if Self.applyLiteralCountries(to: &nodes) { changedAny = true }
-
-        // Putaran 2+ — host domain, per batch, sampai habis atau kehabisan waktu.
-        while Date() < deadline {
-            let domains = Self.pendingHostsNeedingCountry(in: nodes, limit: limit, domainsOnly: true)
-            guard !domains.isEmpty else { break }
-
-            var resolved: [String: String] = [:]
-            let hosts = Array(domains.values)
-            var cursor = 0
-            // 24 sekaligus. Host-nya milik user sendiri, jadi bebannya kecil,
-            // tapi tetap perlu dibatasi supaya resolver sistem tidak kewalahan.
-            let batch = 24
-            while cursor < hosts.count, Date() < deadline {
-                let end = min(cursor + batch, hosts.count)
-                let chunk = hosts[cursor..<end]
-                cursor = end
-                await withTaskGroup(of: (String, String?).self) { group in
-                    for h in chunk {
-                        group.addTask { (h, await GeoIPResolver.resolveCountry(host: h)) }
-                    }
-                    for await (host, cc) in group {
-                        if let cc, !cc.isEmpty { resolved[host] = cc }
-                    }
-                }
-                // Terapkan tiap batch, bukan menunggu sampai akhir: user
-                // melihat kolom Country terisi perlahan, bukan meledak sekaligus.
-                if applyResolved(resolved) { changedAny = true }
-                resolved.removeAll()
-            }
-            // Habis waktu dengan sisa host: berhenti. Hasil yang sudah
-            // terimpan, sisanya dilanjutkan refresh berikutnya.
-            if cursor < hosts.count { break }
-        }
-        if changedAny { persist() }
-    }
-
-    /// Isi negara untuk semua node berhost IP literal, sekali jalan.
-    ///
-    /// Tanpa `limit` dan tanpa perulangan, disengaja. Versi pertama memakai
-    /// kuota per putaran, dan itu **salah**: host yang memang tidak punya
-    /// lokasi (IP privat, ruang tanpa data) tidak pernah keluar dari daftar
-    /// target, jadi mereka memenuhi kuota setiap putaran sementara host yang
-    /// benar-benar punya negara di urutan berikutnya tidak pernah ikut
-    /// diperiksa. Di data asli itu berarti 6.438 dari 8.213 node terisi —
-    /// dan tidak ada yang memberi tahu user.
-    ///
-    /// Murni & nonisolated supaya bisa diuji.
-    @discardableResult
-    nonisolated static func applyLiteralCountries(to nodes: inout [ProxyNode]) -> Bool {
-        var changed = false
-        for i in nodes.indices where (nodes[i].countryCode ?? "").isEmpty {
-            let host = nodes[i].host
-            guard GeoIP.isIPv4Literal(host), let cc = GeoIP.countryCode(for: host) else { continue }
-            nodes[i].countryCode = cc
-            changed = true
-        }
-        return changed
-    }
-
-    /// Terapkan peta host → negara ke daftar node. True kalau ada yang berubah.
-    private func applyResolved(_ resolved: [String: String]) -> Bool {
-        guard !resolved.isEmpty else { return false }
-        var changed = false
-        for i in nodes.indices {
-            if let cc = resolved[nodes[i].host.lowercased()], nodes[i].countryCode != cc {
-                nodes[i].countryCode = cc
-                changed = true
-            }
-        }
-        // Tidak perlu `nodes = nodes` di sini: menulis elemen lewat subscript
-        // SUDAH memicu didSet pada array property, jadi baris itu hanya
-        // menggandakan invalidasi seluruh cache turunan.
-        return changed
-    }
-
-    /// Host unik yang belum punya negara — target pengayaan.
-    ///
-    /// `domainsOnly` memisahkan dua kelompok: literal Host diselesaikan tanpa
-    /// jaringan, domain butuh DNS. Murni & nonisolated supaya bisa diuji.
-    nonisolated static func pendingHostsNeedingCountry(in nodes: [ProxyNode],
-                                                     limit: Int,
-                                                     domainsOnly: Bool) -> [String: String] {
-        var seen = Set<String>()
-        var out: [String: String] = [:]
-        for n in nodes {
-            guard (n.countryCode ?? "").isEmpty else { continue }
-            let h = n.host.lowercased()
-            guard !h.isEmpty, !seen.contains(h) else { continue }
-            let isDomain = !GeoIP.isIPv4Literal(h)
-            guard isDomain == domainsOnly else { continue }
-            seen.insert(h)
-            out[h] = n.host
-            if out.count >= limit { break }
-        }
-        return out
-    }
-
-    /// Refresh satu sumber saja (tombol retry per baris di SourcesView).
-    public func refreshSource(id: String) async {
-        // Sama seperti `refreshAll`: `sources` harus sudah dari disk, bukan
-        // `builtIn()` (D66).
-        await waitForHydration()
-        guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
-        if isRefreshing { return }
-        isRefreshing = true
-        let work = Task { [weak self] in guard let self else { return }; await self.performRefreshSource(id: id, idx: idx) }
-        refreshTask = work
-        await work.value
-        refreshTask = nil
-        refreshProgress = nil
-        isRefreshing = false
-        persist()
-    }
-
-    private func performRefreshSource(id: String, idx: Int) async {
-        let src = sources[idx]
-        if src.isManualGroup {
-            // D93: tidak ada yang bisa diunduh. Yang perlu dihitung ulang cuma
-            // angkanya — kalau node-nya dihapus dari tempat lain (mis. kolom
-            // Sumber di tabel Server), angka di baris ini harus ikut benar.
-            recountManualGroup(id)
-            refreshProgress = nil
-            isRefreshing = false
-            refreshTask = nil
-            persist()
-            return
-        }
-        let (out, err) = await service.fetchOne(src) { [weak self] p in
-            guard let self else { return }
-            self.refreshProgress = L10n.formatted("refresh_progress", p.attempt, p.total)
-        }
-        guard !Task.isCancelled else { return }
-        // `idx` bisa basi selama await (sumber dihapus/diubah). Cari ulang by ID
-        // supaya angka tidak ditulis ke sumber yang salah.
-        guard let i = sources.firstIndex(where: { $0.id == id }) else { return }
-        if let out = out {
-            sources[i].nodeCount = out.nodes.count
-            sources[i].lastUpdated = out.fetchedAt
-            sources[i].status = .ok
-            sources[i].unsupportedCount = out.unsupported
-            sources[i].unusableCount = out.unusable
-            sources[i].lastError = nil
-            var rest = nodes.filter { $0.sourceID != id }
-            rest += out.nodes
-            resort(all: rest)
-        } else if err != "Cancelled" {
-            sources[i].status = .unavailable
-            sources[i].lastError = err
-        }
-        await enrichCountries()
-    }
-
-    /// Hapus satu sumber BESERTA server-server miliknya.
-    ///
-    /// Node harus ikut dibuang: kalau tidak, server dari feed yang dihapus masih
-    /// nangkring di daftar (dan kolom Sumber akan menampilkan id asal yang sudah
-    /// tak dikenal) sampai refresh berikutnya.
-    ///
-    /// Angka per sumber dihitung ULANG di akhir (D90). Tanpa itu, kolom
-    /// "Keterangan" dan ringkasan "N server terpakai" masih memakai angka yang
-    /// ditulis refresh terakhir — termasuk angka sumber yang TADI BARU dihapus,
-    /// yang tidak pernah barusan ikut dihitung. Setelah operasi ini selesai,
-    /// tidak ada angka di layar yang berasal dari keadaan sebelumnya.
-    public func removeSource(id: String) {
-        // YANG DIHAPUS harus dihitung dulu. Versi lama memakai
-        // `nodesAfterRemovingSource` — yang mengembalikan node yang TETAP
-        // (`!= id`) — lalu memakainya sebagai daftar yang terhapus. Akibatnya
-        // dua bug sekaligus: hasil ping, favorit, dan node terpilih ikut
-        // dihapus untuk semua node yang justru masih ada; dan kalau sumber
-        // yang dihapus adalah satu-satunya sumber, node-nya tidak pernah
-        // hilang sama sekali karena sisa nodenya kosong.
-        let removed = nodes.filter { $0.sourceID == id }
-        sources.removeAll { $0.id == id }
-        // Filter yang menunjuk sumber ini harus ikut dilepas. Kalau tidak,
-        // tabel Server terkunci kosong selamanya sementara pilihan di dropdown
-        // sudah tidak ada — filter yang tidak bisa dibatalkan dari UI.
-        if sourceFilter == id { sourceFilter = nil }
-
-        detachNodes(removed)
-        // Sumber yang tersisa: `keptCount` dihitung dari `nodes` yang baru,
-        // bukan dari hasil refresh terakhir. Sumber yang dihapus tidak lagi
-        // punya baris dan kontribusinya hilang dari total — jadi angkanya turun
-        // tepat sebesar server yang benar-benar dibuang.
-        resortCountsOnly()
-        persist()
-    }
-
-    /// Buang node-node yang sudah tidak punya sumber, beserta semua jejak yang
-    /// menunjuk mereka: hasil ping, favorit, dan pilihan aktif.
-    ///
-    /// Dipakai bersama oleh hapus sumber dan ganti URL — dua-duanya berarti
-    /// "isi feed lama sudah tidak berlaku". Tanpa pembersihan ping/favorit,
-    /// server yang sudah tidak ada masih punya "terbukti hidup" dan masih bisa
-    /// terpilih.
-    private func detachNodes(_ removed: [ProxyNode]) {
-        guard !removed.isEmpty else { return }
-        let gone = Set(removed.map { $0.id })
-        nodes.removeAll { gone.contains($0.id) }
-        // Buang juga hasil ping-nya supaya tidak ada sisa "terbukti hidup"
-        // untuk server yang sudah tidak ada.
-        for key in ping.keys where gone.contains(key) { ping.removeValue(forKey: key) }
-        favorites.subtract(gone)
-        if let sel = selectedNodeID, gone.contains(sel) { selectedNodeID = nil }
-    }
-
-    /// Tambah satu sumber ke daftar; kembalikan sumber yang dibuat, atau `nil`
-    /// kalau URL-nya kosong atau sudah ada.
-    ///
-    /// D92: dipakai oleh sheet Tambah DAN oleh tawaran satu-klik di layar
-    /// Sumber yang kosong. Duplikat URL ditolak — dua entri untuk feed yang
-    /// sama berarti dua unduhan untuk isi identik.
-    ///
-    /// ID dikembalikan supaya pemanggil bisa langsung me-refresh sumber itu:
-    /// user menekan "mulai dari feed ini", dan jawaban yang ia terima bukan
-    /// baris berstatus "Menunggu" yang harus ditekan lagi.
-    @discardableResult
-    public func addSource(name: String, url: String) -> VPNSubscriptionSource? {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedURL.isEmpty, !hasSource(url: trimmedURL) else { return nil }
-        let made = VPNSubscriptionSource(
-            id: UUID().uuidString,
-            name: trimmedName.isEmpty ? trimmedURL : trimmedName,
-            url: trimmedURL, isCustom: true)
-        sources.append(made)
-        persist(onlySources: true)
-        return made
-    }
 
     // MARK: - Grup proxy manual (D93)
 
-    /// Buat grup proxy baru yang diisi tangan.
-    ///
-    /// `url` sengaja KOSONG dan `isManualGroup` menyala: tidak ada yang perlu
-    /// diunduh, dan refresh harus melewatinya — kalau tidak, grup yang isinya
-    /// baik-baik saja akan tampil sebagai `unavailable` karena "HTTP 0".
-    @discardableResult
-    public func addManualGroup(name: String) -> String {
-        let id = UUID().uuidString
-        sources.append(VPNSubscriptionSource(
-            id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            url: "", isCustom: true, status: .ok, isManualGroup: true))
-        persist(onlySources: true)
-        return id
-    }
 
     /// Hasil menambah satu node manual, lengkap dengan alasan kegagalan.
     public enum ManualAddResult: Equatable {
@@ -988,234 +648,6 @@ public final class AppState: ObservableObject {
         case failed([String])
     }
 
-    /// Tambahkan node manual ke sebuah grup, setelah DIVALIDASI core.
-    ///
-    /// Validasi lewat `sing-box check` itu wajib, bukan tambahan biar saja:
-    /// config yang ditolak core tidak hanya membuat node itu gagal — satu
-    /// outbound buruk membatasi SELURUH config probe, jadi satu node yang
-    /// diketik dengan salah bisa mematikan pengujian internet untuk ratusan
-    /// node lain di jendela sesi yang sama (D61).
-    public func addManualNode(draft: ManualNodeDraft, toGroup sourceID: String) async -> ManualAddResult {
-        switch draft.build(sourceID: sourceID) {
-        case .failed(let p):
-            return .failed(p)
-        case .ok(let node):
-            return await addManualNodes([node], toGroup: sourceID)
-        }
-    }
-
-    /// Tambahkan beberapa node sekaligus (tempel banyak tautan).
-    ///
-    /// Nodes yang satu-satunya anggota grup ini tetap ikut di-`attach` ke
-    /// daftar global lewat `resort` — kalau tidak, node itu ada di
-    /// `sources.json` tapi tidak pernah muncul di tabel Server.
-    public func addManualNodes(_ incoming: [ProxyNode], toGroup sourceID: String) async -> ManualAddResult {
-        guard !incoming.isEmpty else { return .failed([L10n.string("manual_err_unparsable")]) }
-        guard let idx = sources.firstIndex(where: { $0.id == sourceID }),
-              sources[idx].isManualGroup else {
-            return .failed([L10n.string("manual_err_no_group")])
-        }
-
-        // Validasi BERSAMA, bukan satu per satu: `sing-box check` bersifat
-        // all-or-nothing, jadi yang perlu diuji adalah node-node-nya
-        // sekalian, bukan satu-satu.
-        let binary = CorePaths.singBox
-        guard FileManager.default.isExecutableFile(atPath: binary) else {
-            // Tanpa core tidak ada yang bisa memvalidasi. Tolak dengan jujur
-            // daripada menerima apa saja yang diketik.
-            return .failed([L10n.string("manual_err_no_core")])
-        }
-        if case .noUsableNode = InternetProbe.prepareProbeConfig(
-            nodes: incoming, clashPort: 28909, mixedPort: 28108, binary: binary) {
-            return .failed([L10n.string("manual_err_core_rejects")])
-        }
-
-        // Buang yang sudah ada. `resort` menghitung node per identitas, jadi
-        // masukkan dua kali bukan tambahan — user mengira dapat dua server dan
-        // berakhir dengan satu.
-        let before = Set(nodes.map(\.id))
-        var finalAdd: [ProxyNode] = []
-        var seen = Set<String>()
-        for n in incoming where !seen.contains(n.id) && !before.contains(n.id) {
-            seen.insert(n.id); finalAdd.append(n)
-        }
-        guard !finalAdd.isEmpty else {
-            return .failed([L10n.string("manual_err_duplicate")])
-        }
-
-        resort(all: nodes + finalAdd)
-        // Angka sumber manual berasal dari node yang ada, bukan dari unduhan.
-        recountManualGroup(sourceID)
-        persist()
-        return .added(finalAdd.count)
-    }
-
-    /// Hitung ulang angka sebuah grup manual.
-    ///
-    /// `lastUpdated` ikut disentuh: grup manual berubah setiap kali user
-    /// menambah/menghapus, jadi "terakhir diperbarui" yang benar adalah waktu
-    /// perubahan itu — bukan waktu feed fiktif yang tidak pernah diunduh.
-    public func recountManualGroup(_ id: String) {
-        guard let i = sources.firstIndex(where: { $0.id == id }) else { return }
-        let owned = nodes.filter { $0.sourceID == id }
-        sources[i].nodeCount = owned.count
-        sources[i].keptCount = owned.count
-        sources[i].unsupportedCount = 0
-        sources[i].unusableCount = 0
-        sources[i].status = .ok
-        sources[i].lastError = nil
-        sources[i].lastUpdated = Date()
-    }
-
-    /// Buang satu node manual dari grupnya.
-    public func removeManualNode(id: String) {
-        guard let n = nodeIndex[id] else { return }
-        detachNodes([n])
-        recountManualGroup(n.sourceID)
-        persist()
-    }
-
-    /// Ganti isi satu node manual dengan hasil form edit.
-    ///
-    /// ID SENGAJA TETAP. `ProxyNode.id` adalah kunci di `ping`, di `favorites`,
-    /// di `selectedNodeID`, dan di mana saja hasil probe disimpan. Kalau form
-    /// edit membuat node baru, pengukuran ping lama ikut nyangkut ke node yang
-    /// tidak ada lagi, favorit user hilang, dan node yang sedang tersambung
-    /// kehilangan rujukan. Jadi ini replacing di tempat, bukan tambah-hapus.
-    ///
-    /// Ping lama DIBUANG, bukan dipertahankan: kredensial atau SNI yang berubah
-    /// berarti hasil ukur yang lama diukur untuk konfigurasi yang berbeda, dan
-    /// memakainya berarti menampilkan "93 ms" untuk node yang belum pernah
-    /// diuji.
-    public func updateManualNode(id: String, draft: ManualNodeDraft) async -> ManualAddResult {
-        guard let idx = nodes.firstIndex(where: { $0.id == id }) else {
-            return .failed([L10n.string("manual_err_no_group")])
-        }
-        // Group node TIDAK boleh pindah lewat form edit: `sourceID` ikut
-        // menentukan node muncul di tabel Server dan ikut di-refresh saat grup
-        // disegarkan.
-        let original = nodes[idx]
-        var built: ProxyNode
-        switch draft.build(sourceID: original.sourceID) {
-        case .failed(let p):
-            return .failed(p)
-        case .ok(let n):
-            built = n
-        }
-
-        // ID node ini DIHITUNG dari isi node (`ProxyNode.dedupID`), jadi
-        // mengganti password atau SNI otomatis mengubahnya. Itu berarti
-        //urutannya yang penting: tanpa baris di bawah, `ping`, `favorites`,
-        // dan `selectedNodeID` semuanya menunjuk id yang sudah tidak ada —
-        // hasil ping lama nyangkut, favorit hilang, dan node yang sedang
-        // tersambung kehilangan rujukan hanya karena user memperbaiki SNI.
-        //
-        // Jadi id ASLI dipaksakan kembali. Yang tetap dijaga: id itu tidak
-        // boleh bertabrakan dengan node lain, karena dua node dengan id sama
-        // membuat `first(where:)` ambigu di mana-mana.
-        if nodes.contains(where: { $0.id == built.id && $0.id != id }) {
-            return .failed([L10n.string("manual_err_duplicate")])
-        }
-        built.id = id
-
-        let binary = CorePaths.singBox
-        guard FileManager.default.isExecutableFile(atPath: binary) else {
-            return .failed([L10n.string("manual_err_no_core")])
-        }
-        // Validasi dengan node SEBENARNYA di dalam config, bukan node hasil
-        // edit saja. Kalau hanya node hasil edit yang diuji, node lain di grup
-        // yang bermasalah tetap lolos — dan `sing-box check` yang all-or-nothing
-        // akan menolak SELURUH config probe, mematikan pengujian internet untuk
-        // semua node lain di sesi itu (D61).
-        var probeSet = nodes.filter { $0.sourceID == original.sourceID && $0.id != id }
-        probeSet.append(built)
-        if case .noUsableNode = InternetProbe.prepareProbeConfig(
-            nodes: probeSet, clashPort: 28909, mixedPort: 28108, binary: binary) {
-            return .failed([L10n.string("manual_err_core_rejects")])
-        }
-
-        nodes[idx] = built
-        ping.removeValue(forKey: built.id)
-        // `nodes[idx] = built` sudah memicu didSet -> `rebuildNodeIndex()`;
-        // memanggilnya lagi di sini hanya mengulang kerja O(n).
-        recountManualGroup(original.sourceID)
-        persist()
-        return .added(1)
-    }
-
-    /// Ganti nama + URL + status bintang satu sumber.
-    ///
-    /// ID sengaja tidak berubah: node yang sudah ada menunjuk sumber lewat
-    /// `sourceID`. Kalau ID ikut berubah, semua node sumber itu langsung jadi
-    /// yatim — kolom Sumber kosong dan filter sumber tidak menghasilkan apa pun
-    /// sampai refresh berikutnya.
-    ///
-    /// `isStarred` opsional karena form edit menampilkan sakelar bintang yang
-    /// sama persis dengan form tambah. Tanpa parameter ini, sakelar itu dibaca
-    /// ke state tapi `renameSource` membuangnya: user menggeser sakelar,
-    /// menekan Simpan, dan tidak terjadi apa-apa. Itu bentuk "tidak bisa
-    /// edit" yang paling menyebalkan — form-nya ada dan kelihatan benar.
-    public func renameSource(id: String, name: String, url: String, isStarred: Bool? = nil) {
-        guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedName.isEmpty { sources[idx].name = trimmedName }
-        if let isStarred { sources[idx].isStarred = isStarred }
-        if !trimmedURL.isEmpty, sources[idx].url != trimmedURL {
-            sources[idx].url = trimmedURL
-            // URL berubah = isi feed yang tampil sudah tidak berlaku. Angka
-            // dikosongkan dan node lama ikut dibuang, supaya tidak ada server
-            // dari URL lama yang masih memakai label sumber yang baru. Setelah
-            // ini sumber itu benar-benar 0 sampai refresh mengunduh feed baru
-            // (D90: tidak ada lagi salinan lokal yang masih bisa ditampilkan).
-            sources[idx].nodeCount = 0
-            sources[idx].keptCount = 0
-            sources[idx].unsupportedCount = 0
-            sources[idx].unusableCount = 0
-            sources[idx].status = .unknown
-            sources[idx].lastError = nil
-            detachNodes(nodes.filter { $0.sourceID == id })
-        }
-        rebuildSourceNames()
-    }
-
-    /// Murni (tanpa I/O) supaya bisa diuji: buang node milik satu sumber.
-    nonisolated public static func nodesAfterRemovingSource(id: String,
-                                                            from nodes: [ProxyNode]) -> [ProxyNode] {
-        nodes.filter { $0.sourceID != id }
-    }
-
-    /// Gabungkan hasil fetch feed dengan snapshot node manual.
-    ///
-    /// Inilah penjaga akun manual saat refresh: feed yang gagal/kosong
-    /// (`fetched` kosong) TIDAK boleh menghapus manual. Grup manual yang
-    /// sudah dihapus user (`liveManualIDs`) tidak ikut dibangkitkan.
-    ///
-    /// Murni & nonisolated supaya bisa diuji tanpa jaringan.
-    nonisolated public static func refreshMerge(fetched: [ProxyNode],
-                                                manualSnapshot: [ProxyNode],
-                                                liveManualIDs: Set<String>) -> [ProxyNode] {
-        fetched + manualSnapshot.filter { liveManualIDs.contains($0.sourceID) }
-    }
-
-    private func resort(all: [ProxyNode]) {        // Dedup lintas sumber. Urutan tampilan (termasuk sumber berbintang
-        // paling atas) diurus `filteredNodes`, bukan di sini.
-        let ded = NodeDeduper.dedup(all)
-        // Hitung berapa node tiap sumber yang benar-benar tersisa. Tanpa ini
-        // sumber aggregator terlihat "0" padahal 380 node terbaca — semuanya
-        // duplikat sumber yang lebih besar.
-        var kept: [String: Int] = [:]
-        for n in ded { kept[n.sourceID, default: 0] += 1 }
-        var srcs = sources
-        for i in srcs.indices { srcs[i].keptCount = kept[srcs[i].id] ?? 0 }
-        sources = srcs
-        rebuildSourceNames()
-        // `nodes` sendiri TIDAK diurutkan di sini. Urutan tampilan milik
-        // `filteredNodes` (lewat `ServerSorter`), jadi perubahan filter atau
-        // kolom urut tidak perlu menyalin ulang seluruh array 16.000 node.
-        // Di sini hanya isi dan dedup yang menjadi urusan kita.
-        nodes = ded
-    }
 
     /// Cek izin & kesehatan (dipanggil saat app dibuka + tombol Periksa).
     public func checkHealth() {
@@ -1245,6 +677,18 @@ public final class AppState: ObservableObject {
         if !verified.isEmpty { return verified.min(by: byLatency) }
         let untested = nodes.filter { ping[$0.id]?.internetOK == nil }
         return (untested.isEmpty ? nodes : untested).min(by: byLatency)
+    }
+
+    /// Kandidat pengganti saat failover: node terbaik selain yang baru gagal.
+    ///
+    /// Murni & nonisolated supaya aturannya bisa diuji tanpa core. Memakai
+    /// preferensi yang sama dengan Quick Connect (terbukti hidup dulu, lalu
+    /// belum diuji, terakhir yang terbukti mati) dan TIDAK PERNAH
+    /// mengembalikan node yang barusan gagal.
+    public nonisolated static func failoverChoice(among nodes: [ProxyNode],
+                                                  ping: [String: PingResult],
+                                                  excluding failedID: String) -> ProxyNode? {
+        quickConnectChoice(among: nodes.filter { $0.id != failedID }, ping: ping)
     }
 
     /// Node yang sudah diuji dan TIDAK bisa akses internet.
@@ -1282,30 +726,6 @@ public final class AppState: ObservableObject {
         return presentSourceIDsCache
     }
 
-    /// Sudah ada feed dengan URL ini di daftar? (D66)
-    ///
-    /// `ignoring` dipakai saat MENYIMPAN sumber yang sedang diedit, supaya
-    /// sumber itu tidak dianggap duplikat dirinya sendiri.
-    public func hasSource(url: String, ignoring id: String? = nil) -> Bool {
-        Self.hasSource(url: url, in: sources, ignoring: id)
-    }
-
-    /// Varian murni & nonisolated supaya bisa diuji tanpa actor.
-    public nonisolated static func hasSource(url: String,
-                                            in sources: [VPNSubscriptionSource],
-                                            ignoring id: String? = nil) -> Bool {
-        let want = normalized(url)
-        guard !want.isEmpty else { return false }
-        return sources.contains { $0.id != id && normalized($0.url) == want }
-    }
-
-    /// Bentuk URL yang comparable: spasi dan huruf besar tidak berpengaruh,
-    /// garis miring di akhir diabaikan.
-    nonisolated static func normalized(_ raw: String) -> String {
-        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !t.isEmpty else { return "" }
-        return t.hasSuffix("/") ? String(t.dropLast()) : t
-    }
 
     /// Titik masuk tunggal untuk connect dari UI (Sambung / Quick Connect /
     /// klik baris / menu bar).
@@ -1604,347 +1024,25 @@ public final class AppState: ObservableObject {
 
     // MARK: - Ping (satu tahap: uji akses internet end-to-end lewat node)
 
-    /// Ping satu node. Menghormati Setting "Ping cepat": kalau aktif, hanya
-    /// memastikan server merespons; kalau tidak, cek internet sungguhan.
-    ///
-    /// Satu-satunya alasan kedua jalur ini hidup berdampingan: keduanya menulis
-    /// ke map `ping` yang sama dan dipakai UI yang sama, jadi tidak ada state
-    /// ketiga yang harus disinkronkan.
-    public func pingOne(_ node: ProxyNode) async {
-        if settings.fastPing {
-            apply(await fastPingOne(node), for: node.id)
-        } else {
-            apply(await probe.verifyOne(node, testURL: currentPingTargetURL),
-                  for: node.id)
-        }
-        // Verdict satu node juga disimpan: kalau tidak, tombol Ping per baris
-        // hilang setelah restart sementara Ping All tetap tersimpan.
-        persist(onlyPing: true)
-    }
-
-    /// URL uji yang sedang dipakai — D93. Satu tempat, supaya ping per baris
-    /// dan Ping All tidak pernah menguji host yang berbeda dalam satu sesi.
-    public var currentPingTargetURL: String {
-        settings.pingTarget.resolvedURL(custom: settings.pingTargetCustomURL)
-    }
-
-    /// Host yang sedang diuji, untuk ditampilkan di log.
-    public var currentPingTargetHost: String {
-        settings.pingTarget.displayHost(custom: settings.pingTargetCustomURL)
-    }
-
-    /// Ping satu node lewat jalur cepat. Terpisah agar `pingOne` di atas tetap
-    /// terbaca sebagai daftar pilihan, bukan dua implementasi yang saling
-    /// menimpa.
-    private func fastPingOne(_ node: ProxyNode) async -> ServerPingOutcome {
-        let outcome = await ServerPinger.ping(node)
-        // `pingNotice` dipakai untuk memberi tahu hal yang JADI terjadi pada
-        // ping berjalan (mis. dibatalkan halfway), bukan untuk status biasa —
-        // jadi verdict per node tidak pernah menyentuhnya.
-        return outcome
-    }
-
-    /// Terapkan verdict probe ke satu node.
-    ///
-    /// Entry dibuat kalau belum ada: inilah satu-satunya jalur penulisan
-    /// verdict sejak tahap TCP dihapus (D50), jadi node yang belum pernah diuji
-    /// pun harus bisa menerima hasilnya.
-    ///
-    /// Sengaja method terpisah: closure yang dipanggil dari konteks async tak
-    /// boleh memegang akses `inout` ke properti @MainActor secara langsung.
-    private func apply(_ verdict: ProbeVerdict, for id: String) {
-        let base = ping[id] ?? PingResult(nodeID: id)
-        ping[id] = base.applying(verdict)
-        logPingVerdict(verdict, for: id, kind: .internet)
-    }
-
-    /// Terapkan hasil ping cepat (lihat `ServerPinger`).
-    private func apply(_ outcome: ServerPingOutcome, for id: String) {
-        let base = ping[id] ?? PingResult(nodeID: id)
-        ping[id] = base.applying(outcome)
-        // Ping cepat punya bentuk verdict-nya sendiri; diterjemahkan ke yang
-        // sama supaya log punya satu format, bukan dua.
-        let v: ProbeVerdict
-        switch outcome {
-        case .replied(let ms):       v = .ok(ms)
-        case .aliveUpperBound:       v = .ok(0)
-        case .dead:                  v = .failed(.unreachable)
-        }
-        logPingVerdict(v, for: id, kind: .fast)
-    }
 
     /// Penghitung untuk `PingRunSummary` yang sedang berjalan.
-    private var currentRunAlive = 0
-    private var currentRunFailures: [ProbeFailure: Int] = [:]
-    private var currentRunSkipped = 0
+    var currentRunAlive = 0
+    var currentRunFailures: [ProbeFailure: Int] = [:]
+    var currentRunSkipped = 0
 
-    /// Tulis satu baris log untuk sebuah node, dan perbarui penghitung putaran.
+
+    /// Pilihan rentang (⇧-klik) antara anchor dan target pada daftar yang
+    /// SEDANG tampil. `nil` = salah satu tidak ada lagi di daftar (filter
+    /// berubah), sehingga pemanggil cukup memperlakukan klik sebagai pilihan
+    /// tunggal.
     ///
-    /// `.skipped` TIDAK ditulis sebagai baris: itu bukan hasil, itu "tidak
-    /// sempat diuji" — bisa berarti core tumbang, bisa berarti node sedang di
-    /// luar jendela sesi, dan bisa ribuan baris sekali puts. Yang dicatat
-    /// hanyalah jumlahnya di ringkasan, karena itu yang menjawab "kenapa
-    /// tidak semua ikut diuji".
-    private func logPingVerdict(_ verdict: ProbeVerdict, for id: String,
-                                kind: PingLogEntry.Kind) {
-        if case .skipped = verdict {
-            currentRunSkipped += 1
-            return
-        }
-        // Pakai `nodeIndex`, bukan `nodes.first`: Apply dipanggil sekali per
-        // node, dan pemindaian linear atas 20.000 node di setiap panggilan
-        // berarti 400 juta perbandingan untuk satu putaran.
-        let n = nodeIndex[id]
-        var ms: Int? = nil
-        if case .ok(let x) = verdict { ms = x }
-        let entry = PingLogEntry(
-            kind: kind, nodeID: id,
-            nodeName: n?.name ?? id,
-            proto: n?.proto.rawValue ?? "", host: n?.host ?? "",
-            targetHost: currentPingTargetHost,
-            ms: ms, verdict: verdict)
-        logPing(entry)
-        if entry.ok {
-            currentRunAlive += 1
-        } else if let why = entry.failure {
-            currentRunFailures[why, default: 0] += 1
-        }
+    /// Murni & nonisolated supaya bisa diuji tanpa actor.
+    public nonisolated static func rangeSelection(anchor: String, target: String,
+                                                  in list: [ProxyNode]) -> Set<String>? {
+        guard let ai = list.firstIndex(where: { $0.id == anchor }),
+              let ti = list.firstIndex(where: { $0.id == target }) else { return nil }
+        let lo = min(ai, ti), hi = max(ai, ti)
+        return Set(list[lo...hi].map(\.id))
     }
 
-    /// Ping semua server SEKALI: tiap node diuji akses internet sungguhan
-    /// (request `generate_204` menembak core sing-box, lewat node tersebut)
-    /// dan angkanya langsung tampil.
-    ///
-    /// D50 — sebelumnya ada dua tahap: sweep TCP untuk melihat port hidup,
-    /// baru tahap internet hanya untuk node yang lolos. Tahap pertama tidak
-    /// pernah dipakai untuk memutuskan apa pun, hanya mempersempit siapa yang
-    /// perlu diuji tahap kedua — jadi tiap node diproses dua kali dan satu
-    /// putaran penuh kerja dibuang. Sekarang hanya ada pengukuran yang memang
-    /// dipakai: satu core, satu request, satu verdict.
-    ///
-    /// Konkurensi mengikuti jatah Performance (`cpu.computeLimit`) yang AIMD
-    /// sesuaikan dengan beban CPU nyata selama pengujian berjalan.
-    public func pingAll() async {
-        // Klik lagi saat sedang jalan = batalkan (tombol Cancel juga pakai ini).
-        guard !pingProgress.isRunning else {
-            cancelPingAll()
-            return
-        }
-        // PENTING: sasaran Ping All = PERSIS yang tampil di tabel, KECUALI filter
-        // "Sembunyikan yang mati". Kalau filter tipe/sumber/cari aktif, hanya
-        // itu yang diuji — bukan seluruh daftar. Fallback ke `nodes` dulu ada
-        // di sini dan itu salah: filter yang tidak kecocokannya akan memicu
-        // ping ke ribuan server.
-        let targets = Self.pingTargets(nodes: nodes, search: searchText,
-                                       proto: protoFilter, source: activeSourceFilter)
-        guard !targets.isEmpty else {
-            pingNotice = L10n.string("ping_no_target")
-            return
-        }
-        pingNotice = nil
-
-        // D93: satu putaran = satu log baru dan satu ringkasan. Log lama
-        // dibuang di sini, bukan diam-diam menumpuk — membandingkan dua
-        // putaran dengan konfigurasi berbeda (mis. target ping yang baru
-        // diganti) hanya menghasilkan kesimpulan yang salah.
-        pingLog.removeAll()
-        currentRunAlive = 0
-        currentRunFailures = [:]
-        currentRunSkipped = 0
-        pingSummary = PingRunSummary(startedAt: Date(),
-                                    targetHost: currentPingTargetHost,
-                                    mode: settings.pingTarget)
-        logPingSession(L10n.formatted("ping_log_run_start", currentPingTargetHost))
-
-        // Tanpa `hideDeadNodes`, semua yang tampil memang sudah ikut teruji,
-        // jadi flag "cakupan tersaring" hanya boleh menyala kalau ada filter
-        // lain yang benar-benar mempersempit sasaran.
-        pingProgress = PingProgress(isRunning: true, total: targets.count)
-        pingScopeFiltered = targets.count < (settings.hideDeadNodes ? nodes.count : targets.count)
-        // Governor tetap dijalankan di kedua mode: AIMD-nya bereaksi pada beban
-        // CPU nyata, dan handshake thousands-of-sockets memang bisa membuat
-        // mesin panas walau tidak ada kriptografi. Menjalankannya hanya di satu
-        // mode akan membuat Setting Performance berperilaku berbeda tergantung
-        // mode ping — persis kejutan yang tidak diinginkan user.
-        let fast = settings.fastPing
-        pingFastCancelled = false
-        defer {
-            cpu.stop()
-            probe.endSession()
-            pingProgress = PingProgress()
-            pingScopeFiltered = false
-        }
-
-        cpu.start()
-        // PERFORMANCE: tiap hasil ping DULUNYA langsung menulis ke @Published
-        // (ping + pingProgress) -> satu invalidasi penuh UI + satu re-sort
-        // 16.000 node PER NODE. Dengan 16.000 node ini = 16.000 render, itulah
-        // "app lemot + sering loading" saat Ping All. Sekarang hasil ditampung
-        // dan di-flush berkala (0.5 dtk) — UI tetap terasa live, render 99%
-        // lebih sedikit.
-        var batched: [String: ProbeVerdict] = [:]
-        var batchedFast: [String: ServerPingOutcome] = [:]
-        var done = 0
-        var online = 0
-        var lastFlush = Date()
-        // Dua jalur, satu loop flush: menulis ulang flush di dua tempat berarti
-        // perubahan throttle nanti hanya berlaku ke salah satunya.
-        func flush(force: Bool) {
-            guard !batched.isEmpty || !batchedFast.isEmpty else { return }
-            let elapsed = Date().timeIntervalSince(lastFlush)
-            guard force || elapsed >= 0.5 else { return }
-            for (id, verdict) in batched { apply(verdict, for: id) }
-            for (id, outcome) in batchedFast { apply(outcome, for: id) }
-            batched.removeAll()
-            batchedFast.removeAll()
-            pingProgress.done = done
-            pingProgress.online = online
-            lastFlush = Date()
-        }
-
-        if fast {
-            await pingAllFast(targets, concurrency: max(1, cpu.computeLimit)) { [weak self] id, outcome in
-                guard self != nil else { return }
-                batchedFast[id] = outcome
-                done += 1
-                if case .dead = outcome { /* tidak dihitung online */ }
-                else { online += 1 }
-                flush(force: false)
-            }
-            finalizePingSummary(tested: done, rejectedByCore: 0)
-        } else {
-            // D91 — plafon waktu. Cek internet sungguhan TIDAK bisa
-            // menyelesaikan 20.000+ node: 37 sesi core, tiap sesi menjalankan
-            // timeout penuh pada ratusan node yang sebagian besar mati. Versi
-            // lama membiarkan itu berjalan tanpa henti, dan karena pengurutan
-            // baru terjadi di akhir, tabel Server menampilkan "—" untuk
-            // semua orang sepanjang acetone jam — persis gejala "ping tidak
-            // muncul dan lama".
-            //
-            // Sekarang: berhenti bersih setelah `pingInternetBudget`, sisa
-            // node tetap "belum teruji" (bukan mati), dan hasilnya diurutkan
-            // serta disimpan BERKALA supaya angka yang sudah didapat langsung
-            // terlihat di tabel.
-            let deadline = Date().addingTimeInterval(AppConstants.pingInternetBudget)
-            var lastSort = Date()
-            func resortIfDue() {
-                guard settings.autoSortAfterPing else { return }
-                guard Date().timeIntervalSince(lastSort) >= 2 else { return }
-                lastSort = Date()
-                sortByMeasuredLatency()
-            }
-            await probe.verify(nodes: targets, testURL: currentPingTargetURL,
-                               concurrency: max(1, cpu.computeLimit),
-                               deadline: deadline,
-                               limitProvider: { [weak self] in
-                self?.cpu.refreshIfNeeded()
-                return max(1, self?.cpu.computeLimit ?? 2)
-            }) { [weak self] id, verdict in
-                guard self != nil else { return }
-                batched[id] = verdict
-                done += 1
-                if case .ok = verdict { online += 1 }
-                flush(force: false)
-                resortIfDue()
-            }
-            flush(force: true)
-            if Date() >= deadline && done < targets.count {
-                pingNotice = L10n.formatted("ping_budget_hit", done, targets.count)
-                logPingSession(L10n.formatted("ping_log_budget_hit", done, targets.count))
-            }
-            finalizePingSummary(tested: done, rejectedByCore: probe.lastRejectedCount)
-        }
-        flush(force: true)
-
-        if settings.autoSortAfterPing {
-            sortByMeasuredLatency()
-            persist()
-        } else {
-            persist(onlyPing: true)
-        }
-    }
-
-    /// Letakkan node yang sudah terukur di depan, yang belum teruji di
-    /// belakang.
-    ///
-    /// D91: dipakai BERKALA selama Ping All berjalan, bukan cuma di akhir.
-    /// Kalau pengurutan hanya terjadi setelah semua selesai, user melihat
-    /// tabel penuh "—" selama berjam-jam dan tidak punya cara memastikan
-    /// pengujiannya sedang bekerja.
-    /// Tutup ringkasan putaran yang sedang berjalan (D93).
-    private func finalizePingSummary(tested: Int, rejectedByCore: Int) {
-        let notTested = max(0, pingProgress.total - tested)
-        pingSummary = PingRunSummary(
-            startedAt: pingSummary?.startedAt ?? Date(),
-            targetHost: currentPingTargetHost,
-            mode: settings.pingTarget,
-            tested: tested,
-            alive: currentRunAlive,
-            rejectedByCore: rejectedByCore,
-            notTested: notTested,
-            stoppedByBudget: notTested > 0,
-            byFailure: currentRunFailures)
-        if tested > 0 {
-            logPingSession(L10n.formatted("ping_log_run_done", currentRunAlive, tested,
-                                          currentPingTargetHost))
-        }
-    }
-
-    private func sortByMeasuredLatency() {
-        let ping = self.ping
-        // `enumerated()` sebagai pengikat: tanpa itu pengurutan tidak stabil
-        // dan daftar akan berlonjak tiap 2 detik.
-        let ordered = nodes.enumerated().sorted { a, b in
-            let la = ping[a.element.id]?.bestMs ?? Int.max
-            let lb = ping[b.element.id]?.bestMs ?? Int.max
-            return la == lb ? a.offset < b.offset : la < lb
-        }.map(\.element)
-        // Hanya tulis kalau urutannya benar-benar berubah: `nodes` punya
-        // `didSet` yang membangun ulang index dan membuang semua cache turunan,
-        // jadi menulis tanpa perubahan berarti menggambar ulang seluruh UI.
-        if ordered.map(\.id) != nodes.map(\.id) { nodes = ordered }
-    }
-
-    /// Jalur cepat untuk Ping All: TCP/UDP langsung per node, tanpa core.
-    ///
-    /// Konkurensi mengikuti governor yang SAMA dengan mode internet, jadi
-    /// Setting Performance berlaku di kedua mode dan user tidak perlu belajar
-    /// jatah baru. Bedanya hanya di mechanical: probe ini tidak menghasilkan
-    /// session core, jadi tidak ada `beginSession`/`endSession` per potongan.
-    private func pingAllFast(_ targets: [ProxyNode], concurrency: Int,
-                             onResult: @escaping @MainActor (String, ServerPingOutcome) -> Void) async {
-        guard !targets.isEmpty else { return }
-        var next = 0
-        var window = max(1, concurrency)
-        var inflight = 0
-        await withTaskGroup(of: Void.self) { group in
-            func submit(_ node: ProxyNode) {
-                group.addTask {
-                    let outcome = await ServerPinger.ping(node)
-                    await MainActor.run { onResult(node.id, outcome) }
-                }
-                inflight += 1
-            }
-            while next < min(window, targets.count) { submit(targets[next]); next += 1 }
-            while inflight > 0 {
-                await group.next()
-                inflight -= 1
-                if pingFastCancelled { break }
-                cpu.refreshIfNeeded()
-                window = max(1, cpu.computeLimit)
-                while !pingFastCancelled, inflight < window, next < targets.count {
-                    submit(targets[next]); next += 1
-                }
-            }
-            group.cancelAll()
-        }
-    }
-
-    public func cancelPingAll() {
-        // Menyentuh dua jalur: `InternetProbe` punya sesinya sendiri (dan
-        // `cancel()` saat tidak ada sesi aktif adalah no-op), sedangkan jalur
-        // cepat tidak pernah menyentuh probe sama sekali.
-        pingFastCancelled = true
-        probe.cancel()
-    }
 }

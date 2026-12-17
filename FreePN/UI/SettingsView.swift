@@ -1,5 +1,7 @@
 import SwiftUI
 import ServiceManagement
+import AppKit
+import UniformTypeIdentifiers
 
 /// Pengaturan: kartu-kartu dalam dua kolom, masing-masing dengan kendali di
 /// kanan baris.
@@ -210,6 +212,26 @@ struct SettingsView: View {
                     set: { v in
                         state.settings.autoReconnect = v
                         state.connection.autoReconnect = v
+                        state.persist(onlySettings: true)
+                    }))
+            }
+            Hairline()
+            SettingRow("auto_failover", detail: "auto_failover_note") {
+                MintToggle(isOn: Binding(
+                    get: { state.settings.autoFailover },
+                    set: { v in
+                        state.settings.autoFailover = v
+                        state.connection.autoFailover = v
+                        state.persist(onlySettings: true)
+                    }))
+            }
+            Hairline()
+            SettingRow("notifications", detail: "notifications_note") {
+                MintToggle(isOn: Binding(
+                    get: { state.settings.notificationsEnabled },
+                    set: { v in
+                        state.settings.notificationsEnabled = v
+                        state.connection.notificationsEnabled = v
                         state.persist(onlySettings: true)
                     }))
             }
@@ -456,6 +478,38 @@ struct SettingsView: View {
             }
             .padding(.vertical, 3)
             Hairline()
+            // Cadangkan / pulihkan SEMUA konfigurasi dalam satu berkas.
+            // Ditaruh di kartu Keamanan & Data karena itu memang data user,
+            // berdampingan dengan penghapusan permanen di bawah.
+            HStack(spacing: 10) {
+                Button("action_export") { exportConfig() }
+                    .buttonStyle(GhostButtonStyle())
+                Button("action_import") { pickImport() }
+                    .buttonStyle(GhostButtonStyle())
+                    .alert(L10n.string("config_import_confirm_title"), isPresented: Binding(
+                        get: { pendingImport != nil },
+                        set: { if !$0 { pendingImport = nil } })) {
+                        Button(L10n.string("action_import"), role: .destructive) {
+                            if let a = pendingImport { applyImport(a) }
+                            pendingImport = nil
+                        }
+                        Button(L10n.string("action_cancel"), role: .cancel) { pendingImport = nil }
+                    } message: {
+                        Text("config_import_confirm_message")
+                    }
+            }
+            Text("config_archive_note")
+                .font(Theme.font(.caption))
+                .foregroundColor(Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !configMessage.isEmpty {
+                Text(configMessage)
+                    .font(Theme.font(.caption))
+                    .foregroundColor(configMessageIsError ? Palette.danger : Palette.success)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Hairline()
             HStack {
                 Button("action_reset", role: .destructive) { showResetConfirm = true }
                     .buttonStyle(GhostButtonStyle())
@@ -470,6 +524,49 @@ struct SettingsView: View {
             Button(L10n.string("action_cancel"), role: .cancel) {}
         } message: {
             Text("reset_confirm_message")
+        }
+    }
+
+    // MARK: - Arsip konfigurasi
+
+    /// Tulis seluruh konfigurasi ke satu berkas JSON.
+    private func exportConfig() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "freepn-config.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try state.makeArchive().encoded().write(to: url, options: .atomic)
+            configMessage = "\(L10n.string("config_export_ok")) \(url.lastPathComponent)"
+            configMessageIsError = false
+        } catch {
+            configMessage = error.localizedDescription
+            configMessageIsError = true
+        }
+    }
+
+    /// Baca berkas lalu minta konfirmasi (mengganti semua data user).
+    private func pickImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url), let archive = ConfigArchive.decode(data) else {
+            configMessage = L10n.string("config_import_invalid")
+            configMessageIsError = true
+            return
+        }
+        pendingImport = archive
+    }
+
+    private func applyImport(_ archive: ConfigArchive) {
+        if state.importArchive(archive) {
+            configMessage = L10n.string("config_import_ok")
+            configMessageIsError = false
+        } else {
+            configMessage = L10n.string("config_import_invalid")
+            configMessageIsError = true
         }
     }
 
@@ -588,6 +685,10 @@ struct SettingsView: View {
     @State private var showLicenses = false
     @State private var showAppLicense = false
     @State private var showResetConfirm = false
+    /// Arsip yang menunggu konfirmasi impor (mengganti semua data).
+    @State private var pendingImport: ConfigArchive?
+    @State private var configMessage = ""
+    @State private var configMessageIsError = false
 
     private func resetData() {
         // Cakupan yang dijanjikan dialog konfirmasi: server, hasil ping,

@@ -6,11 +6,15 @@ import AppKit
 struct ServersView: View {
     @EnvironmentObject var state: AppState
     @State private var showPingLog = false
+    /// Titik awal ⇧-klik. Disimpan di view, bukan AppState: ia hanya berarti
+    /// selama tabel ini tampil.
+    @State private var selectionAnchor: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
             filterBar
+            selectionBar
             table
             pingFooter
         }
@@ -430,9 +434,14 @@ struct ServersView: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(state.filteredNodes) { n in
-                            TableRowView(selected: state.selectedNodeID == n.id) {
+                            TableRowView(selected: state.selectedNodeID == n.id
+                                        || state.serverSelection.contains(n.id)) {
                                 row(n, best: best)
                             }
+                            // Aksi massal: klik biasa = pilih satu, ⌘ = toggle,
+                            // ⇧ = rentang dari anchor. Tombol di dalam baris
+                            // (bintang, sambung) tetap menang atas gesture ini.
+                            .onTapGesture { handleTap(n) }
                         }
                     }
                     .padding(.horizontal, 8)
@@ -619,6 +628,77 @@ struct ServersView: View {
             Divider()
             Text(n.endpoint(includePort: true))
         }
+    }
+
+    // MARK: - Aksi massal
+
+    /// Bar aksi muncul hanya saat ada baris terpilih.
+    @ViewBuilder
+    private var selectionBar: some View {
+        if !state.serverSelection.isEmpty {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundColor(Palette.mint)
+                Text(L10n.formatted("servers_selected", state.serverSelection.count))
+                    .font(Theme.font(.callout))
+                    .foregroundColor(Palette.textPrimary)
+                    .monospacedDigit()
+                Button("ping_selected") {
+                    Task { await state.pingNodes(ids: state.serverSelection) }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                Button("favorite_selected") { favoriteSelected() }
+                    .buttonStyle(SecondaryButtonStyle())
+                Button("copy_links") { copySelectedLinks() }
+                    .buttonStyle(SecondaryButtonStyle())
+                Spacer(minLength: 0)
+                Button("action_clear_selection") {
+                    state.serverSelection = []
+                    selectionAnchor = nil
+                }
+                .buttonStyle(GhostButtonStyle())
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .freepnCard(padding: 0)
+        }
+    }
+
+    private func handleTap(_ n: ProxyNode) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.shift), let anchor = selectionAnchor,
+           let range = AppState.rangeSelection(anchor: anchor, target: n.id,
+                                               in: state.filteredNodes) {
+            state.serverSelection = range
+            return
+        }
+        if flags.contains(.command) {
+            if state.serverSelection.contains(n.id) {
+                state.serverSelection.remove(n.id)
+            } else {
+                state.serverSelection.insert(n.id)
+            }
+            selectionAnchor = n.id
+            return
+        }
+        // Klik biasa: satu baris, dan sekaligus jadi fokus kartu Sambung.
+        state.serverSelection = []
+        selectionAnchor = n.id
+        state.selectedNodeID = n.id
+    }
+
+    private func favoriteSelected() {
+        state.favorites.formUnion(state.serverSelection)
+        state.persist(onlyFavorites: true)
+    }
+
+    private func copySelectedLinks() {
+        let links = state.filteredNodes
+            .filter { state.serverSelection.contains($0.id) }
+            .map { ShareLinkEncoder.link(for: $0) }
+        guard !links.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(links.joined(separator: "\n"), forType: .string)
     }
 
     // MARK: - Footer progres Ping All

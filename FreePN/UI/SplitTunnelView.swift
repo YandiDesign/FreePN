@@ -35,6 +35,9 @@ struct SplitTunnelView: View {
     /// State di disk sudah terpasang? Semua operasi baca/tulis daftar app WAJIB
     /// menunggu ini — lihat catatan di `waitForHydration()`.
     @State private var hydrated = false
+    /// Sheet "simpan profil" + nama yang sedang diketik.
+    @State private var showSaveProfile = false
+    @State private var newProfileName = ""
 
     private enum ListFilter: String, CaseIterable, Identifiable {
         case all, selected, excluded
@@ -59,12 +62,15 @@ struct SplitTunnelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             ScreenHeader("nav_split", subtitle: "split_subtitle") {
-                Button { rescan() } label: {
-                    Label(scanning ? "scan_apps_running" : "scan_apps",
-                          systemImage: "arrow.triangle.2.circlepath")
+                HStack(spacing: 10) {
+                    profileMenu
+                    Button { rescan() } label: {
+                        Label(scanning ? "scan_apps_running" : "scan_apps",
+                              systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(scanning)
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(scanning)
             }
 
             banner
@@ -78,6 +84,7 @@ struct SplitTunnelView: View {
         .padding(.horizontal, 22)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .sheet(isPresented: $showSaveProfile) { saveProfileSheet }
         .onAppear {
             if apps.isEmpty { scan() }
         }
@@ -211,6 +218,173 @@ struct SplitTunnelView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - Profil split
+
+    /// Menu profil di header. Ditaruh di header (bukan baris baru di body)
+    /// karena layar ini sudah penuh section tinggi tetap dan tabel aplikasi
+    /// punya tinggi minimum: baris tambahan akan memeras daftar app.
+    ///
+    /// Memuat profil hanya MENGISI buffer editor (staged) — user tetap harus
+    /// menekan Save. Itu konsisten dengan seluruh layar ini: satu transaksi
+    /// simpan, jadi memuat profil tidak pernah diam-diam membuang perubahan
+    /// yang belum disimpan.
+    private var profileMenu: some View {
+        Menu {
+            if state.splitProfiles.isEmpty {
+                Text("split_profile_empty")
+            } else {
+                ForEach(state.splitProfiles) { p in
+                    Button(p.name) { loadProfile(p) }
+                }
+                Divider()
+            }
+            Button("split_profile_save") {
+                newProfileName = ""
+                showSaveProfile = true
+            }
+            if !state.splitProfiles.isEmpty {
+                Divider()
+                Menu("split_profile_delete") {
+                    ForEach(state.splitProfiles) { p in
+                        Button(p.name) { state.deleteSplitProfile(id: p.id) }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up")
+                Text("split_profile_title")
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            }
+            .font(Theme.font(.callout))
+            .foregroundColor(Palette.textSecondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Capsule(style: .continuous).fill(Palette.navyDeep.opacity(0.6)))
+            .overlay(Capsule(style: .continuous).strokeBorder(Palette.border, lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(Text("split_profile_apply_help"))
+    }
+
+    /// Isi buffer editor dari profil. Daftar hanya diambil untuk MODE profil:
+    /// dua daftar disimpan sekaligus, tapi editor hanya menyunting yang aktif.
+    private func loadProfile(_ p: SplitProfile) {
+        stagedMode = p.config.mode
+        stagedEnabled = p.config.isEnabled
+        staged = Set(p.modeApps)
+        stagedDomains = Set(p.modeDomains)
+    }
+
+    private var saveProfileSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("split_profile_save_title")
+                .font(Theme.screenTitle)
+                .foregroundColor(Palette.textPrimary)
+            TextField("", text: $newProfileName,
+                      prompt: Text("split_profile_name").foregroundColor(Palette.textTertiary))
+                .textFieldStyle(.plain)
+                .foregroundColor(Palette.textPrimary)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.well))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Palette.border, lineWidth: 1))
+            Text("split_profile_save_note")
+                .font(Theme.font(.caption))
+                .foregroundColor(Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("action_cancel") { showSaveProfile = false }
+                    .buttonStyle(GhostButtonStyle())
+                Button("action_save") {
+                    state.saveSplitProfile(name: newProfileName)
+                    showSaveProfile = false
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(24)
+        .frame(width: 420)
+        .freepnBackdrop()
+    }
+
+    // MARK: - Tambah app (berjalan / manual)
+
+    /// Menu tambah app: dari aplikasi yang SEDANG berjalan, atau pilih binary.
+    ///
+    /// Pemindaian `scan()` hanya melihat /Applications, ~/Applications, dan
+    /// /System/Applications. App yang berjalan dari tempat lain (mis. hasil
+    /// build di folder project, atau `/opt/homebrew/bin/curl`) tidak pernah
+    /// muncul di tabel — dan itu justru app yang paling sering perlu
+    /// dimasukkan aturan split.
+    private var addAppMenu: some View {
+        Menu {
+            let running = Self.runningApps(alreadyListed: Set(apps.map(\.path)))
+            if running.isEmpty {
+                Text("split_no_running_apps")
+            } else {
+                ForEach(running) { a in
+                    Button(a.name) { addDiscovered(a) }
+                }
+            }
+            Divider()
+            Button("split_pick_executable") { pickExecutable() }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 11 * Theme.uiScale, weight: .semibold))
+                .foregroundColor(Palette.mint)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Palette.mint.opacity(0.12)))
+                .overlay(Circle().strokeBorder(Palette.mint.opacity(0.35), lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(Text("split_add_app"))
+    }
+
+    /// App berjalan yang belum ada di tabel, dedup per path, urut nama.
+    ///
+    /// Murni terhadap input (tidak membaca state view) supaya bisa diuji.
+    /// Hanya app ber-UI biasa (`activationPolicy == .regular`): agen latar
+    /// dan proses daemon tidak punya bundle yang bisa dicocokkan aturan split.
+    nonisolated static func runningApps(alreadyListed: Set<String>) -> [DiscoveredApp] {
+        var seen = alreadyListed
+        return NSWorkspace.shared.runningApplications.compactMap { app -> DiscoveredApp? in
+            guard app.activationPolicy == .regular, let url = app.bundleURL else { return nil }
+            let path = url.path
+            guard seen.insert(path).inserted else { return nil }
+            return DiscoveredApp(id: path,
+                                 name: app.localizedName ?? url.deletingPathExtension().lastPathComponent,
+                                 bundleID: app.bundleIdentifier,
+                                 path: path)
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func addDiscovered(_ a: DiscoveredApp) {
+        if !apps.contains(where: { $0.path == a.path }) {
+            apps.append(a)
+            apps.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        staged.insert(a.path)
+    }
+
+    private func pickExecutable() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        // Supaya .app bisa dipilih sebagai satu berkas, bukan folder.
+        panel.treatsFilePackagesAsDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        addDiscovered(DiscoveredApp(id: url.path, name: url.lastPathComponent,
+                                    bundleID: nil, path: url.path))
+    }
+
     // MARK: - Filter
 
     private var filterBar: some View {
@@ -245,6 +419,8 @@ struct SplitTunnelView: View {
                     .buttonStyle(.plain)
                 }
             }
+
+            addAppMenu
 
             Spacer(minLength: 0)
 

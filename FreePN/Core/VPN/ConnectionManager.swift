@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Combine
 import AppKit
+import UserNotifications
 import os
 
 /// Jejak keputusan VPN di unified log (`subsystem == "com.freepn.app"`).
@@ -137,6 +138,13 @@ public final class ConnectionManager: ObservableObject {
     /// True bila core berjalan lokal (tanpa helper root) — TUN penuh butuh helper.
     @Published public var usingLocalCore: Bool = false
     public var autoReconnect: Bool = true
+    /// Pindah ke server lain saat reconnect, bukan kembali ke server yang gagal.
+    public var autoFailover: Bool = false
+    /// Kandidat pengganti saat failover. Diisi `AppState` (satu-satunya yang
+    /// tahu daftar node + hasil ping). `nil` = tidak ada kandidat.
+    public var nextFailoverNode: ((ProxyNode) -> ProxyNode?)?
+    /// Kirim notifikasi macOS untuk peristiwa koneksi.
+    public var notificationsEnabled: Bool = false
     public var lastNode: ProxyNode?
     public var lastSplit: SplitTunnelConfig = SplitTunnelConfig()
     public var lastCoreBinary: String = ""
@@ -478,6 +486,7 @@ public final class ConnectionManager: ObservableObject {
         usingLocalCore = local
         status = .connected
         connectedSince = Date()
+        if let n = lastNode { VPNNotifier.notifyConnected(node: n.name, enabled: notificationsEnabled) }
         startStats()
         startWatchdog()
         // Cek IP keluar otomatis (bukan manual): bedakan node-mati vs TUN-bocor.
@@ -779,9 +788,19 @@ public final class ConnectionManager: ObservableObject {
     /// berakhir di `.error` (watchdog mati di sana), jadi tidak ada loop
     /// tanpa akhir: reconnect hanya lahir dari status `.connected`.
     private func startAutoReconnect(reason: String) -> Bool {
-        guard let node = Self.reconnectTarget(autoReconnect: autoReconnect,
+        guard var node = Self.reconnectTarget(autoReconnect: autoReconnect,
                                               lastNode: lastNode) else { return false }
-        vpnLog.info("sambung-ulang otomatis (\(reason, privacy: .public)): \(node.name, privacy: .public)")
+        var effectiveReason = reason
+        // Failover HANYA bila user menyalakannya di Settings: berpindah node
+        // mengganti exit IP dan memutus stream yang masih hidup, jadi bukan
+        // perilaku bawaan.
+        if autoFailover, let alt = nextFailoverNode?(node), alt.id != node.id {
+            vpnLog.info("failover: \(node.name, privacy: .public) -> \(alt.name, privacy: .public)")
+            node = alt
+            effectiveReason += ":failover"
+        }
+        vpnLog.info("sambung-ulang otomatis (\(effectiveReason, privacy: .public)): \(node.name, privacy: .public)")
+        VPNNotifier.notifyReconnect(node: node.name, enabled: notificationsEnabled)
         connect(node: node, split: lastSplit, coreBinary: lastCoreBinary)
         return true
     }
@@ -1023,5 +1042,37 @@ final class ResumeGuard<Value> {
         done = true
         lock.unlock()
         cont.resume(returning: value)
+    }
+}
+
+/// Notifikasi macOS untuk peristiwa koneksi (opsional, default mati).
+///
+/// Izin notifikasi baru diminta saat user MENYALAKAN opsi dan peristiwa
+/// pertama terjadi — app yang memunculkan dialog izin di pembukaan pertama
+/// tanpa alasan yang terlihat memang mengganggu.
+enum VPNNotifier {
+    static func notify(title: String, body: String, enabled: Bool) {
+        guard enabled else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            center.add(UNNotificationRequest(identifier: UUID().uuidString,
+                                             content: content, trigger: nil))
+        }
+    }
+
+    static func notifyReconnect(node: String, enabled: Bool) {
+        notify(title: L10n.string("notif_reconnect_title"),
+               body: L10n.formatted("notif_reconnect_body", node),
+               enabled: enabled)
+    }
+
+    static func notifyConnected(node: String, enabled: Bool) {
+        notify(title: L10n.string("notif_connected_title"),
+               body: L10n.formatted("notif_connected_body", node),
+               enabled: enabled)
     }
 }
