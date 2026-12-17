@@ -724,22 +724,27 @@ public struct SearchField: View {
 }
 
 /// Sakelar bergaya redesign (hijau, bukan biru sistem).
+///
+/// Dimensinya ikut `Theme.uiScale`: pada skala 140% teks membesar 1,4x, dan
+/// sakelar yang tetap 42x24 terlihat kecil serta tidak sejajar dengan label
+/// kolomnya.
 public struct MintToggle: View {
     @Binding private var isOn: Bool
     public init(isOn: Binding<Bool>) { self._isOn = isOn }
 
     public var body: some View {
+        let s = Theme.uiScale
         Button {
             isOn.toggle()
         } label: {
             Capsule(style: .continuous)
                 .fill(isOn ? Palette.mint : Palette.well)
-                .frame(width: 42, height: 24)
+                .frame(width: 42 * s, height: 24 * s)
                 .overlay(alignment: isOn ? .trailing : .leading) {
                     Circle()
                         .fill(isOn ? Palette.abyss : Palette.textSecondary)
-                        .frame(width: 18, height: 18)
-                        .padding(.horizontal, 3)
+                        .frame(width: 18 * s, height: 18 * s)
+                        .padding(.horizontal, 3 * s)
                 }
                 .overlay(Capsule(style: .continuous)
                     .strokeBorder(Palette.border, lineWidth: 1))

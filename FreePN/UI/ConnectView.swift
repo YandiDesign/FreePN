@@ -684,7 +684,7 @@ struct ConnectView: View {
                 LoadBar(fraction: Self.load(ms: state.ping[n.id]?.webLatencyMs, best: best),
                         measured: state.ping[n.id]?.webLatencyMs != nil)
                     .frame(width: 100, alignment: .leading)
-                FavoriteStar(active: state.favorites.contains(n.id)) { toggleFav(n) }
+                FavoriteStar(active: state.favorites.contains(n.id), size: 15 * Theme.uiScale) { toggleFav(n) }
                     .frame(width: 58)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11 * Theme.uiScale, weight: .semibold))

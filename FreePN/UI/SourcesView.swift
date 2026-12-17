@@ -334,7 +334,7 @@ struct SourcesView: View {
                     ColumnLabel("col_detail")
                         .frame(minWidth: Self.w(Col.detailMin), maxWidth: Self.w(Col.detailMax),
                                alignment: .leading)
-                    ColumnLabel("col_updated").frame(width: Self.w(Col.updated), alignment: .trailing)
+                    ColumnLabel("col_updated").frame(width: Self.w(Col.updated), alignment: .leading)
                     ColumnLabel("col_enabled", align: .center).frame(width: Self.w(Col.enabled))
                     Spacer(minLength: 0)
                     ColumnLabel("")
@@ -442,7 +442,7 @@ struct SourcesView: View {
                     .foregroundColor(Palette.textTertiary)
                     .lineLimit(1)
             }
-            .frame(width: Self.w(Col.updated), alignment: .trailing)
+            .frame(width: Self.w(Col.updated), alignment: .leading)
 
             MintToggle(isOn: Binding(
                 get: { s.isEnabled },
@@ -492,11 +492,12 @@ struct SourcesView: View {
     /// dengan tombol aksi di tabel Server supaya dua tabel terasa satu keluarga.
     private func rowIconButton(_ symbol: String, help: LocalizedStringKey,
                                action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let s = Theme.uiScale
+        return Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11 * Theme.uiScale, weight: .semibold))
+                .font(.system(size: 11 * s, weight: .semibold))
                 .foregroundColor(Palette.textSecondary)
-                .frame(width: 26, height: 26)
+                .frame(width: 26 * s, height: 26 * s)
                 .background(Circle().fill(Palette.navyDeep.opacity(0.7)))
                 .overlay(Circle().strokeBorder(Palette.border, lineWidth: 1))
                 .contentShape(Circle())

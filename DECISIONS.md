@@ -6276,3 +6276,26 @@ di Pengaturan). Formatter dengan locale `id` sendiri terbukti menghasilkan
    jadi tidak terpakai ikut dihapus).
 
 **Verifikasi.** Build tanpa warning, 626 test lulus.
+
+## D122 — Kolom Diperbarui/Aktif: perataan dan kontrol ikut skala
+
+**Laporan.** Kolom "Diperbarui" dan "Aktif" tidak sejajar dengan datanya.
+
+**Penyebab.**
+
+- Sel "Diperbarui" berisi `[ikon jam][teks]` rata KANAN: tidak ada tepi kiri
+  yang terbaca sebagai awal kolom, dan teks yang panjang bisa meluber ke kiri
+  melewati batas kolom.
+- `MintToggle` berukuran tetap 42x24 sementara teks diskalakan `uiScale`
+  (140%): sakelar terlihat kecil dan tidak sepadan dengan label header.
+- Tombol ikon baris, bintang favorit, dan tombol sambung juga berukuran tetap.
+
+**Keputusan.**
+
+- "Diperbarui" rata KIRI di header dan sel: ikon jam sejajar dengan huruf
+  pertama header.
+- `MintToggle`, tombol ikon baris, `FavoriteStar`, dan `NodeConnectButton` di
+  tabel ikut `Theme.uiScale`.
+- Header "Aktif" center di atas sakelar yang juga center (D121).
+
+**Verifikasi.** Build tanpa warning, 626 test lulus.

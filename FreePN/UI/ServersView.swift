@@ -637,7 +637,7 @@ struct ServersView: View {
 
     private func row(_ n: ProxyNode, best: Int?) -> some View {
         HStack(spacing: Self.w(Col.spacing)) {
-            FavoriteStar(active: state.favorites.contains(n.id)) { toggleFav(n) }
+            FavoriteStar(active: state.favorites.contains(n.id), size: 15 * Theme.uiScale) { toggleFav(n) }
                 .frame(width: Self.w(Col.star))
 
             // Kolom ini Bendera, bukan tulisan (permintaan user): di tabel
@@ -893,7 +893,7 @@ struct ServersView: View {
     /// (AppState.swift:138) sehingga tabel ikut rebuild.
 
     private func connectButton(for n: ProxyNode) -> some View {
-        NodeConnectButton(status: connectState(for: n), size: 26) { connectPressed(n) }
+        NodeConnectButton(status: connectState(for: n), size: 26 * Theme.uiScale) { connectPressed(n) }
             .frame(width: Self.w(Col.action), alignment: .trailing)
     }
 
