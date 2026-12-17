@@ -569,3 +569,5 @@
 "node_note_title" = "Catatan & tag";
 "node_note_placeholder" = "Untuk apa server ini disimpan?";
 "node_tags_placeholder" = "tag, dipisah koma";
+
+"filter_favorites" = "Favorit";

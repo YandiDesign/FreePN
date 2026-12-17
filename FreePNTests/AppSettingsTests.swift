@@ -1013,3 +1013,38 @@ final class NodeNoteTests: XCTestCase {
         XCTAssertNil(state.nodeNotes["n1"])
     }
 }
+
+/// "Favorit saja" adalah filter daftar: katalog mencerminkan set favorit milik
+/// AppState, dan melepas bintang langsung membuang cache turunan.
+final class FavoritesFilterTests: XCTestCase {
+    private let nodes = [
+        ProxyNode(id: "a", name: "A", proto: .trojan, host: "1.1.1.1", port: 443, credential: "c"),
+        ProxyNode(id: "b", name: "B", proto: .vmess, host: "2.2.2.2", port: 443, credential: "c"),
+        ProxyNode(id: "c", name: "C", proto: .trojan, host: "3.3.3.3", port: 443, credential: "c"),
+    ]
+
+    @MainActor
+    func testFavoritesOnlyFiltersAndReactsToStarChanges() {
+        let cat = ServerCatalog()
+        cat.nodes = nodes
+        cat.favoriteIDs = ["a", "c"]
+        cat.favoritesOnly = true
+        XCTAssertEqual(Set(cat.filteredNodes.map(\.id)), ["a", "c"])
+        XCTAssertTrue(cat.hasActiveFilter)
+        cat.favoriteIDs = ["c"]
+        XCTAssertEqual(cat.filteredNodes.map(\.id), ["c"],
+                       "melepas bintang harus langsung terlihat")
+        cat.favoritesOnly = false
+        XCTAssertEqual(cat.filteredNodes.count, 3)
+    }
+
+    @MainActor
+    func testAppStateMirrorsFavoritesIntoCatalog() {
+        isolateStorage()
+        let state = AppState()
+        state.favorites.insert("x")
+        XCTAssertEqual(state.catalog.favoriteIDs, ["x"])
+        state.favorites.remove("x")
+        XCTAssertTrue(state.catalog.favoriteIDs.isEmpty)
+    }
+}

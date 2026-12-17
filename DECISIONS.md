@@ -6089,3 +6089,19 @@ berisi akun yang dipakai berulang kali.
   membersihkan catatannya (`detachNodes`).
 
 **Verifikasi.** 621 test lulus (4 baru), build sukses.
+
+## D115 — Filter "favorit saja"
+
+**Keputusan.**
+
+- `ServerCatalog.favoritesOnly` diperlakukan sebagai filter daftar biasa: ia
+  hidup di samping filter lain dan membuang cache turunan yang sama.
+- Set favorit TETAP milik `AppState` (penyimpanannya di sana). Katalog menerima
+  CERMIN `favoriteIDs` lewat didSet `favorites` — pola yang sama dengan
+  `hideDeadNodes`. Memindahkan kepemilikan favorit hanya demi satu filter akan
+  menambah jalur sinkronisasi tanpa manfaat.
+- Chip bintang di baris filter; "Hapus filter" ikut mereset.
+- Melepas bintang saat filter aktif langsung memperbarui daftar karena didSet
+  cermin membuang cache.
+
+**Verifikasi.** 623 test lulus (2 baru), build sukses, localization EN == ID.

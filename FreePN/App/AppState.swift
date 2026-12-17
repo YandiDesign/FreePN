@@ -87,6 +87,9 @@ public final class AppState: ObservableObject {
         get { catalog.countryFilter } set { catalog.countryFilter = newValue }
     }
     public var countryCounts: [String: Int] { catalog.countryCounts }
+    public var favoritesOnly: Bool {
+        get { catalog.favoritesOnly } set { catalog.favoritesOnly = newValue }
+    }
     public var sort: ServerSort {
         get { catalog.sort } set { catalog.sort = newValue }
     }
@@ -110,7 +113,14 @@ public final class AppState: ObservableObject {
     public func toggleSort(_ key: ServerSortKey) { catalog.toggleSort(key) }
     func rebuildSourceNames() { catalog.rebuildSourceNames() }
 
-    @Published public var favorites: Set<String> = []
+    @Published public var favorites: Set<String> = [] {
+        didSet {
+            // Katalog butuh salinan untuk filter "favorit saja". Sama seperti
+            // `hideDeadNodes`: yang memiliki data tetap AppState, katalog
+            // hanya mencerminkan input yang memengaruhi daftar.
+            catalog.favoriteIDs = favorites
+        }
+    }
     /// Catatan & tag per node (kunci = `ProxyNode.id`). Lihat `NodeNote`.
     @Published public var nodeNotes: [String: NodeNote] = [:]
 

@@ -569,3 +569,5 @@
 "node_note_title" = "Note & tags";
 "node_note_placeholder" = "Why do you keep this server?";
 "node_tags_placeholder" = "tags, comma separated";
+
+"filter_favorites" = "Favorites";

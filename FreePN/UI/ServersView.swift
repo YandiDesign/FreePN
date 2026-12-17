@@ -212,12 +212,17 @@ struct ServersView: View {
 
                 countryDropdown
 
+                FilterChip("filter_favorites", selected: state.favoritesOnly) {
+                    state.favoritesOnly.toggle()
+                }
+
                 if state.hasActiveFilter {
                     Button("action_clear_filter") {
                         state.searchText = ""
                         state.protoFilter = nil
                         state.sourceFilter = nil
                         state.countryFilter = nil
+                        state.favoritesOnly = false
                     }
                     .font(Theme.font(.caption))
                     .foregroundColor(Palette.mint)
