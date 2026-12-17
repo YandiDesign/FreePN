@@ -126,11 +126,11 @@ final class PingLogTests: XCTestCase {
     func testLogIsCappedSoItCannotGrowForever() {
         isolateStorage()
         let state = AppState()
-        for i in 0..<(AppState.pingLogLimit + 250) {
-            state.logPing(PingLogEntry(kind: .fast, nodeID: "n\(i)", nodeName: "n\(i)"))
+        for i in 0..<(PingBook.logLimit + 250) {
+            state.pingBook.log(PingLogEntry(kind: .fast, nodeID: "n\(i)", nodeName: "n\(i)"))
         }
-        XCTAssertEqual(state.pingLog.count, AppState.pingLogLimit)
-        XCTAssertEqual(state.pingLog.last?.nodeID, "n\(AppState.pingLogLimit + 249)",
+        XCTAssertEqual(state.pingLog.count, PingBook.logLimit)
+        XCTAssertEqual(state.pingLog.last?.nodeID, "n\(PingBook.logLimit + 249)",
                        "yang tertua yang dibuang, yang terbaru yang bertahan")
     }
 
@@ -138,7 +138,7 @@ final class PingLogTests: XCTestCase {
     func testClearEmptiesTheLog() {
         isolateStorage()
         let state = AppState()
-        state.logPingSession("mulai")
+        state.pingBook.logSession("mulai")
         XCTAssertFalse(state.pingLog.isEmpty)
         state.clearPingLog()
         XCTAssertTrue(state.pingLog.isEmpty)

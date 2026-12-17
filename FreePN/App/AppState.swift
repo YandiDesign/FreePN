@@ -133,40 +133,23 @@ public final class AppState: ObservableObject {
             catalog.hideDeadNodes = settings.hideDeadNodes
         }
     }
-    // MARK: - Log ping (D93)
+    // MARK: - Bookkeeping ping (D111)
 
-    /// Riwayat pengujian terakhir, dipotong oldest-first.
+    /// Log, ringkasan, progres, dan penghitung putaran ping.
     ///
-    /// Dipotong, bukan disimpan semua: satu putaran atas 20.000 node menulis
-    /// 20.000 baris, dan log yang hanya muat satu putaran terakhir sudah cukup
-    /// untuk menjawab "kenapa yang ini mati".
-    @Published public private(set) var pingLog: [PingLogEntry] = []
+    /// Dipisah ke `PingBook`; AppState hanya meneruskan properti yang dibaca
+    /// view dan me-relay perubahannya. Hasil ping per node tetap di katalog.
+    public let pingBook = PingBook()
 
-    /// Ringkasan putaran ping yang sedang berjalan / terakhir selesai.
-    @Published public internal(set) var pingSummary: PingRunSummary? = nil
+    public var pingLog: [PingLogEntry] { pingBook.log }
+    public var pingSummary: PingRunSummary? { pingBook.summary }
+    public var pingProgress: PingProgress { pingBook.progress }
+    public var pingScopeFiltered: Bool { pingBook.scopeFiltered }
+    public var pingNotice: String? { pingBook.notice }
 
-    /// Batas baris log. 1.000 cukup untuk satu putaran penuh tanpa membuat
-    /// array tumbuh tanpa henti.
-    nonisolated public static let pingLogLimit = 1_000
-
-    /// Catat satu baris log, memotong yang paling lama kalau penuh.
-    public func logPing(_ entry: PingLogEntry) {
-        pingLog.append(entry)
-        if pingLog.count > Self.pingLogLimit {
-            pingLog.removeFirst(pingLog.count - Self.pingLogLimit)
-        }
-    }
-
-    /// Catat peristiwa tingkat sesi — hal yang TIDAK terlihat di verdict per
-    /// node. "Core gagal start" dan "semua node ditolak config" keduanya
-    /// berakhir sebagai "tidak ada yang hidup", dan tanpa baris seperti ini
-    /// keduanya terlihat sama saja.
-    public func logPingSession(_ message: String) {
-        logPing(PingLogEntry(kind: .session, nodeName: message))
-    }
-
+    /// Hapus log pengujian (dipakai tombol di layar Server dan Reset Data).
     public func clearPingLog() {
-        pingLog.removeAll()
+        pingBook.clear()
     }
 
     @Published public var isRefreshing: Bool = false
@@ -181,16 +164,6 @@ public final class AppState: ObservableObject {
     @Published public var hasOnboarded: Bool = false
     /// Riwayat perubahan alamat MAC (terbaru dulu, dibatasi `macHistoryLimit`).
     @Published public var macHistory: [MACHistoryEntry] = []
-    /// Kemajuan Ping All per batch (lihat `pingAll`).
-    @Published public var pingProgress = PingProgress()
-    /// True kalau Ping All sedang menguji subset (filter aktif), bukan semua.
-    @Published public var pingScopeFiltered = false
-    /// Pesan singkat saat Ping All tidak bisa jalan (mis. filter tak kecocokan).
-    @Published public var pingNotice: String? = nil
-    /// Ditetakkan `cancelPingAll()`. Tidak `@Published` karena tidak pernah
-    /// dibaca view — hanya oleh loop refill `pingAllFast`, yang berjalan di
-    /// actor ini juga, jadi perubahan field biasa langsung terlihat.
-    var pingFastCancelled = false
     /// True selama pengayaan negara (resolusi DNS untuk host domain) berjalan.
     @Published public var isEnrichingCountries = false
 
@@ -390,6 +363,7 @@ public final class AppState: ObservableObject {
         relayConnection()
         relay(catalog)
         relay(splitStore)
+        relay(pingBook)
         relay(health)
         relay(probe)
     }
@@ -596,7 +570,7 @@ public final class AppState: ObservableObject {
         cpu.share = Double(settings.cpuSharePercent) / 100.0
         cpu.isAdaptive = settings.adaptiveConcurrency
         cpu.recalculateCeilings()
-        if pingProgress.isRunning { cpu.start() } else { cpu.stop() }
+        if pingBook.progress.isRunning { cpu.start() } else { cpu.stop() }
     }
 
     /// Salin skala UI ke DesignSystem. Semua text app melewati `Theme.font(...)`,
@@ -709,30 +683,4 @@ public final class AppState: ObservableObject {
 
     /// "Sedang tersambung" menurut mesin TUN.
     public var isConnected: Bool { connection.status == .connected }
-
-    // MARK: - Filtered
-
-
-    /// Yang TAMPIL di tabel Server — persis ini yang jadi sasaran Ping All.
-    ///
-    /// Hasil di-cache: sort 16.000 node per render == jaud ("app lemot, CPU
-    /// 8%": jenuh di main thread, bukan di CPU). Cache dibuang oleh didSet
-    /// tiap input yang relevan, sehingga recompute maksimal sekali per
-    /// perubahan data, bukan sekali per akses view.
-    private var filteredNodesCache: [ProxyNode]? = nil
-    /// Bukan computed property biasa: hitung sekali di tempat yang sama untuk
-    /// semua turunan. Versi pertama menghitung `bestLatency`/`preview` di dalam
-    /// getter `filteredNodes` — jadi kalau ada yang membaca `bestLatency`
-    /// duluan (seperti `ServersView`), cache-nya masih `nil` dan kolom Load
-    /// menampilkan "—" untuk semua baris (D61).
-    private var derivedReady = false
-    // MARK: - Ping (satu tahap: uji akses internet end-to-end lewat node)
-
-
-    /// Penghitung untuk `PingRunSummary` yang sedang berjalan.
-    var currentRunAlive = 0
-    var currentRunFailures: [ProbeFailure: Int] = [:]
-    var currentRunSkipped = 0
-
-
 }

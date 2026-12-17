@@ -888,3 +888,39 @@ final class SplitStoreTests: XCTestCase {
         XCTAssertEqual(b.profiles.map(\.name), ["P"])
     }
 }
+
+/// `PingBook` kini pemilik log/ringkasan/progres putaran ping (D111), jadi bisa
+/// diuji tanpa AppState, core, atau disk.
+final class PingBookTests: XCTestCase {
+    @MainActor
+    func testLogIsTrimmedToLimit() {
+        let b = PingBook()
+        for i in 0..<(PingBook.logLimit + 5) {
+            b.log(PingLogEntry(kind: .session, nodeName: "n\(i)"))
+        }
+        XCTAssertEqual(b.log.count, PingBook.logLimit)
+        XCTAssertEqual(b.log.last?.nodeName, "n\(PingBook.logLimit + 4)")
+    }
+
+    @MainActor
+    func testRunLifecycleBuildsSummary() {
+        let b = PingBook()
+        b.beginRun(targetHost: "example.com", mode: .gstatic, total: 10, scopeFiltered: true)
+        XCTAssertTrue(b.progress.isRunning)
+        XCTAssertEqual(b.progress.total, 10)
+        XCTAssertTrue(b.scopeFiltered)
+        XCTAssertEqual(b.log.first?.kind, .session)
+
+        b.runAlive = 3
+        b.runFailures[.timeout] = 2
+        b.progress.done = 7
+        b.finishRun(tested: 7, rejectedByCore: 1, targetHost: "example.com", mode: .gstatic)
+
+        XCTAssertEqual(b.summary?.tested, 7)
+        XCTAssertEqual(b.summary?.alive, 3)
+        XCTAssertEqual(b.summary?.notTested, 3)
+        XCTAssertEqual(b.summary?.rejectedByCore, 1)
+        XCTAssertTrue(b.summary?.stoppedByBudget == true)
+        XCTAssertEqual(b.summary?.byFailure[.timeout], 2)
+    }
+}

@@ -5998,3 +5998,26 @@ store hanya menambah lapisan tanpa memisahkan tanggung jawab apa pun.
 **Verifikasi.** Build + seluruh test suite lulus, termasuk 3 test baru
 `SplitStore` (profil menggantikan nama yang sama, hapus, riwayat dipotong dan
 ditulis ke disk, serta round-trip muat ulang dari disk).
+
+## D111 — `PingBook`: bookkeeping putaran ping keluar dari AppState
+
+**Latar.** Setelah katalog (D109) dan split (D110), `AppState` masih memegang
+log ping, ringkasan, progres, pesan, flag cakupan, flag batal, dan penghitung
+putaran beserta method-nya.
+
+**Keputusan.** `PingBook` (`ObservableObject`) memiliki semuanya dan
+menyediakan `log`, `logSession`, `clear`, `beginRun`, serta `finishRun`.
+
+- **Hasil ping per node TETAP di `ServerCatalog`.** Cache turunan daftar
+  (urutan, latensi terbaik, pratinjau) bergantung pada hasil itu; memindahkannya
+  ke store lain memaksa katalog menanyakan store lain setiap saat. Yang pindah
+  hanya keadaan SEKITAR pengujian, yang tidak memengaruhi daftar.
+- `AppState` meneruskan properti baca-saja yang dipakai view (`pingLog`,
+  `pingSummary`, `pingProgress`, `pingScopeFiltered`, `pingNotice`),
+  `clearPingLog()` sebagai method, dan me-relay perubahan `PingBook`.
+- Orkestrasi (`pingAll`, `pingOne`, `pingNodes`, `apply`) tetap di
+  `AppState+Ping.swift`: ia menyentuh katalog, settings, probe, dan CPU
+  sekaligus.
+
+**Verifikasi.** Build + seluruh test suite lulus, termasuk 2 test baru
+`PingBook` (pemotongan log dan siklus begin/finish yang membangun ringkasan).

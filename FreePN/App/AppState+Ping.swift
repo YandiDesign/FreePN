@@ -42,7 +42,7 @@ extension AppState {
     /// menimpa.
     func fastPingOne(_ node: ProxyNode) async -> ServerPingOutcome {
         let outcome = await ServerPinger.ping(node)
-        // `pingNotice` dipakai untuk memberi tahu hal yang JADI terjadi pada
+        // `pingBook.notice` dipakai untuk memberi tahu hal yang JADI terjadi pada
         // ping berjalan (mis. dibatalkan halfway), bukan untuk status biasa —
         // jadi verdict per node tidak pernah menyentuhnya.
         return outcome
@@ -92,7 +92,7 @@ extension AppState {
     func logPingVerdict(_ verdict: ProbeVerdict, for id: String,
                                 kind: PingLogEntry.Kind, approximate: Bool = false) {
         if case .skipped = verdict {
-            currentRunSkipped += 1
+            pingBook.runSkipped += 1
             return
         }
         // Pakai `nodeIndex`, bukan `nodes.first`: Apply dipanggil sekali per
@@ -107,11 +107,11 @@ extension AppState {
             proto: n?.proto.rawValue ?? "", host: n?.host ?? "",
             targetHost: currentPingTargetHost,
             ms: ms, verdict: verdict, approximate: approximate)
-        logPing(entry)
+        pingBook.log(entry)
         if entry.ok {
-            currentRunAlive += 1
+            pingBook.runAlive += 1
         } else if let why = entry.failure {
-            currentRunFailures[why, default: 0] += 1
+            pingBook.runFailures[why, default: 0] += 1
         }
     }
 
@@ -130,7 +130,7 @@ extension AppState {
     /// sesuaikan dengan beban CPU nyata selama pengujian berjalan.
     public func pingAll() async {
         // Klik lagi saat sedang jalan = batalkan (tombol Cancel juga pakai ini).
-        guard !pingProgress.isRunning else {
+        guard !pingBook.progress.isRunning else {
             cancelPingAll()
             return
         }
@@ -142,46 +142,38 @@ extension AppState {
         let targets = ServerCatalog.pingTargets(nodes: nodes, search: searchText,
                                        proto: protoFilter, source: activeSourceFilter)
         guard !targets.isEmpty else {
-            pingNotice = L10n.string("ping_no_target")
+            pingBook.notice = L10n.string("ping_no_target")
             return
         }
-        pingNotice = nil
-
         // D93: satu putaran = satu log baru dan satu ringkasan. Log lama
-        // dibuang di sini, bukan diam-diam menumpuk — membandingkan dua
-        // putaran dengan konfigurasi berbeda (mis. target ping yang baru
-        // diganti) hanya menghasilkan kesimpulan yang salah.
-        clearPingLog()
-        currentRunAlive = 0
-        currentRunFailures = [:]
-        currentRunSkipped = 0
-        pingSummary = PingRunSummary(startedAt: Date(),
-                                    targetHost: currentPingTargetHost,
-                                    mode: settings.pingTarget)
-        logPingSession(L10n.formatted("ping_log_run_start", currentPingTargetHost))
-
+        // dibuang, bukan diam-diam menumpuk — membandingkan dua putaran
+        // dengan konfigurasi berbeda (mis. target ping yang baru diganti)
+        // hanya menghasilkan kesimpulan yang salah.
+        //
         // Tanpa `hideDeadNodes`, semua yang tampil memang sudah ikut teruji,
         // jadi flag "cakupan tersaring" hanya boleh menyala kalau ada filter
         // lain yang benar-benar mempersempit sasaran.
-        pingProgress = PingProgress(isRunning: true, total: targets.count)
-        pingScopeFiltered = targets.count < (settings.hideDeadNodes ? nodes.count : targets.count)
+        pingBook.beginRun(targetHost: currentPingTargetHost,
+                          mode: settings.pingTarget,
+                          total: targets.count,
+                          scopeFiltered: targets.count < (settings.hideDeadNodes ? nodes.count : targets.count))
         // Governor tetap dijalankan di kedua mode: AIMD-nya bereaksi pada beban
         // CPU nyata, dan handshake thousands-of-sockets memang bisa membuat
         // mesin panas walau tidak ada kriptografi. Menjalankannya hanya di satu
         // mode akan membuat Setting Performance berperilaku berbeda tergantung
         // mode ping — persis kejutan yang tidak diinginkan user.
         let fast = settings.fastPing
-        pingFastCancelled = false
+        pingBook.fastCancelled = false
         defer {
             cpu.stop()
             probe.endSession()
-            pingProgress = PingProgress()
-            pingScopeFiltered = false
+            pingBook.progress = PingProgress()
+            pingBook.scopeFiltered = false
         }
 
         cpu.start()
         // PERFORMANCE: tiap hasil ping DULUNYA langsung menulis ke @Published
-        // (ping + pingProgress) -> satu invalidasi penuh UI + satu re-sort
+        // (ping + pingBook.progress) -> satu invalidasi penuh UI + satu re-sort
         // 16.000 node PER NODE. Dengan 16.000 node ini = 16.000 render, itulah
         // "app lemot + sering loading" saat Ping All. Sekarang hasil ditampung
         // dan di-flush berkala (0.5 dtk) — UI tetap terasa live, render 99%
@@ -201,8 +193,8 @@ extension AppState {
             for (id, outcome) in batchedFast { apply(outcome, for: id) }
             batched.removeAll()
             batchedFast.removeAll()
-            pingProgress.done = done
-            pingProgress.online = online
+            pingBook.progress.done = done
+            pingBook.progress.online = online
             lastFlush = Date()
         }
 
@@ -253,8 +245,8 @@ extension AppState {
             }
             flush(force: true)
             if Date() >= deadline && done < targets.count {
-                pingNotice = L10n.formatted("ping_budget_hit", done, targets.count)
-                logPingSession(L10n.formatted("ping_log_budget_hit", done, targets.count))
+                pingBook.notice = L10n.formatted("ping_budget_hit", done, targets.count)
+                pingBook.logSession(L10n.formatted("ping_log_budget_hit", done, targets.count))
             }
             finalizePingSummary(tested: done, rejectedByCore: probe.lastRejectedCount)
         }
@@ -275,23 +267,11 @@ extension AppState {
     /// Kalau pengurutan hanya terjadi setelah semua selesai, user melihat
     /// tabel penuh "—" selama berjam-jam dan tidak punya cara memastikan
     /// pengujiannya sedang bekerja.
-    /// Tutup ringkasan putaran yang sedang berjalan (D93).
+    /// Tutup ringkasan putaran yang sedang berjalan (D93) — kini milik
+    /// `PingBook`, yang juga menyimpan penghitungnya.
     func finalizePingSummary(tested: Int, rejectedByCore: Int) {
-        let notTested = max(0, pingProgress.total - tested)
-        pingSummary = PingRunSummary(
-            startedAt: pingSummary?.startedAt ?? Date(),
-            targetHost: currentPingTargetHost,
-            mode: settings.pingTarget,
-            tested: tested,
-            alive: currentRunAlive,
-            rejectedByCore: rejectedByCore,
-            notTested: notTested,
-            stoppedByBudget: notTested > 0,
-            byFailure: currentRunFailures)
-        if tested > 0 {
-            logPingSession(L10n.formatted("ping_log_run_done", currentRunAlive, tested,
-                                          currentPingTargetHost))
-        }
+        pingBook.finishRun(tested: tested, rejectedByCore: rejectedByCore,
+                           targetHost: currentPingTargetHost, mode: settings.pingTarget)
     }
 
     func sortByMeasuredLatency() {
@@ -333,10 +313,10 @@ extension AppState {
             while inflight > 0 {
                 await group.next()
                 inflight -= 1
-                if pingFastCancelled { break }
+                if pingBook.fastCancelled { break }
                 cpu.refreshIfNeeded()
                 window = max(1, cpu.computeLimit)
-                while !pingFastCancelled, inflight < window, next < targets.count {
+                while !pingBook.fastCancelled, inflight < window, next < targets.count {
                     submit(targets[next]); next += 1
                 }
             }
@@ -366,7 +346,7 @@ extension AppState {
         // Menyentuh dua jalur: `InternetProbe` punya sesinya sendiri (dan
         // `cancel()` saat tidak ada sesi aktif adalah no-op), sedangkan jalur
         // cepat tidak pernah menyentuh probe sama sekali.
-        pingFastCancelled = true
+        pingBook.fastCancelled = true
         probe.cancel()
     }
 }
