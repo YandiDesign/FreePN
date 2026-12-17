@@ -578,7 +578,7 @@ struct ConnectView: View {
             return NSLocalizedString("card_never_refreshed", comment: "")
         }
         return L10n.formatted("card_refreshed_ago",
-                              RelativeDate.string(for: newest, language: state.settings.language))
+                              RelativeDate.string(for: newest))
     }
 
     // MARK: - Pratinjau server

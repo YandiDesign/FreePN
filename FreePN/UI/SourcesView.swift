@@ -283,7 +283,7 @@ struct SourcesView: View {
             return NSLocalizedString("card_never_refreshed", comment: "")
         }
         return L10n.formatted("card_refreshed_ago",
-                              RelativeDate.string(for: newest, language: state.settings.language))
+                              RelativeDate.string(for: newest))
     }
 
     /// Lebar kolom DASAR (poin pada skala 100%). Selalu dipakai lewat `w(_:)`.
@@ -335,7 +335,7 @@ struct SourcesView: View {
                         .frame(minWidth: Self.w(Col.detailMin), maxWidth: Self.w(Col.detailMax),
                                alignment: .leading)
                     ColumnLabel("col_updated").frame(width: Self.w(Col.updated), alignment: .trailing)
-                    ColumnLabel("col_enabled").frame(width: Self.w(Col.enabled))
+                    ColumnLabel("col_enabled", align: .center).frame(width: Self.w(Col.enabled))
                     Spacer(minLength: 0)
                     ColumnLabel("")
                         .frame(width: Self.w(Col.action))
@@ -468,7 +468,9 @@ struct SourcesView: View {
                 // jadi tidak ada yang perlu diunduh dan tombol refresh pada
                 // sumber seperti ini hanya terlihat tidak berguna.
                 if s.isManualGroup {
-                    rowIconButton("square.and.pencil", help: "manual_group_title") {
+                    // Ikon map, bukan pensil: aksinya MEMBUKA isi grup, dan
+                    // pensil di sebelahnya (edit sumber) akan terlihat dobel.
+                    rowIconButton("folder", help: "manual_group_title") {
                         openManualGroup = s.id
                     }
                 }
@@ -557,7 +559,7 @@ struct SourcesView: View {
 
     private func relative(_ d: Date?) -> String {
         guard let d = d else { return "—" }
-        return RelativeDate.string(for: d, language: state.settings.language)
+        return RelativeDate.string(for: d)
     }
 
     private func toggleStar(_ s: VPNSubscriptionSource) {

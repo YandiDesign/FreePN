@@ -143,7 +143,7 @@ struct ServersView: View {
                 // terbaru dulu — yang gerade user pedangikan
                 List(Array(state.pingLog.reversed())) { e in
                     HStack(spacing: 10) {
-                        Text(RelativeDate.string(for: e.at, language: state.settings.language))
+                        Text(RelativeDate.string(for: e.at))
                             .font(Theme.font(.caption).monospacedDigit())
                             .foregroundColor(Palette.textTertiary)
                             .frame(width: 96, alignment: .leading)
@@ -573,7 +573,7 @@ struct ServersView: View {
                           arrow: state.sort.arrow,
                           toggle: { state.toggleSort(.load) }, width: Self.w(Col.load))
             Spacer(minLength: 0)
-            ColumnLabel("col_action").frame(width: Self.w(Col.action))
+            ColumnLabel("col_action", align: .trailing).frame(width: Self.w(Col.action))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

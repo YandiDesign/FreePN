@@ -13,15 +13,6 @@ public enum L10n {
         return String(format: fmt, arguments: args)
     }
 
-    /// Locale efektif dari pengaturan bahasa.
-    public static func locale(for language: AppLanguage) -> Locale {
-        switch language {
-        case .id: return Locale(identifier: "id")
-        case .en: return Locale(identifier: "en")
-        case .system: return Locale.current
-        }
-    }
-
     /// Identifier bahasa Apple untuk UserDefaults AppleLanguages (live tanpa restart).
     public static func appleLanguages(for language: AppLanguage) -> [String]? {
         switch language {
@@ -47,7 +38,19 @@ public enum RelativeDate {
     private static var cache: [String: RelativeDateTimeFormatter] = [:]
     private static let lock = NSLock()
 
-    private static func formatter(for locale: Locale, full: Bool) -> RelativeDateTimeFormatter {
+    /// Bahasa yang SEDANG dipakai UI.
+    ///
+    /// Diambil dari bundle, bukan dari setelan: setelan bahasa baru berlaku
+    /// setelah app dijalankan ulang, jadi selama satu sesi bundle-lah yang
+    /// menentukan teks yang tampil. Formatter yang mengikuti setelan
+    /// sementara UI belum berganti menghasilkan layar campuran
+    /// ("Disegarkan 1 month ago").
+    private static var activeLocale: Locale {
+        Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+    }
+
+    private static func formatter(full: Bool) -> RelativeDateTimeFormatter {
+        let locale = activeLocale
         let key = "\(locale.identifier)#\(full ? "full" : "short")"
         lock.lock()
         defer { lock.unlock() }
@@ -60,14 +63,12 @@ public enum RelativeDate {
     }
 
     /// "2 jam lalu" / "2 hours ago" — gaya ringkas.
-    public static func string(for date: Date, language: AppLanguage) -> String {
-        formatter(for: L10n.locale(for: language), full: false)
-            .localizedString(for: date, relativeTo: Date())
+    public static func string(for date: Date) -> String {
+        formatter(full: false).localizedString(for: date, relativeTo: Date())
     }
 
     /// Versi `unitsStyle = .full`.
-    public static func stringFull(for date: Date, language: AppLanguage) -> String {
-        formatter(for: L10n.locale(for: language), full: true)
-            .localizedString(for: date, relativeTo: Date())
+    public static func stringFull(for date: Date) -> String {
+        formatter(full: true).localizedString(for: date, relativeTo: Date())
     }
 }

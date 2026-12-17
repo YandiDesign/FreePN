@@ -6256,3 +6256,23 @@ di Pengaturan). Formatter dengan locale `id` sendiri terbukti menghasilkan
 "1 bulan yang lalu".
 
 **Verifikasi.** Build tanpa warning, seluruh test suite lulus.
+
+## D121 — Perapian lanjutan: sejajar header, ikon, dan bahasa tanggal
+
+**Temuan dari screenshot kedua (skala 140%):**
+
+1. Label header "Aktif" leading-aligned, sedangkan toggle-nya center di kolomnya
+   -> header diberi `align: .center`.
+2. Header "Aksi" di tabel Server leading, tombol barisnya trailing -> header
+   trailing.
+3. Baris grup manual memakai `square.and.pencil` (buka grup) tepat di sebelah
+   `pencil` (edit sumber) -> dua pensil yang membingungkan. Diganti `folder`.
+4. **Tanggal relatif berbahasa berbeda dari UI.** `RelativeDate` mengikuti
+   SETELAN bahasa, sedangkan teks UI mengikuti bundle yang termuat saat proses
+   mulai. Selama setelan belum berlaku penuh (butuh restart), layar bercampur:
+   "Disegarkan 1 month ago" di UI Indonesia. Sekarang `RelativeDate` memakai
+   bahasa bundle yang SEDANG tampil, jadi keduanya selalu satu sumber.
+   Parameter `language:` dihapus dari API-nya (dan `L10n.locale(for:)` yang
+   jadi tidak terpakai ikut dihapus).
+
+**Verifikasi.** Build tanpa warning, 626 test lulus.

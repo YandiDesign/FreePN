@@ -496,7 +496,7 @@ struct MacSpoofView: View {
     }
 
     private func relative(_ d: Date) -> String {
-        RelativeDate.stringFull(for: d, language: state.settings.language)
+        RelativeDate.stringFull(for: d)
     }
 
     // MARK: - Status
