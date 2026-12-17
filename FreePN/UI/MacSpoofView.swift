@@ -709,18 +709,11 @@ public enum MacSpoofClient {
         let once = ReplyOnce(reply)
         guard Validators.isValidInterface(iface) else { once.call(false, "iface"); return }
         guard Validators.isValidMACFormat(mac) else { once.call(false, "mac"); return }
-        let conn = NSXPCConnection(machServiceName: AppConstants.helperMachService, options: .privileged)
-        conn.remoteObjectInterface = NSXPCInterface(with: FreePNHelperProtocol.self)
-        conn.resume()
-        // Reply XPC datang di antrean internal koneksi, BUKAN main thread.
-        // Pemanggil (view) menulis @State dan memanggil `@MainActor`
-        // `recordMACChange` di dalamnya, jadi hasilnya WAJIB dipindah ke main
-        // dulu. Tanpa ini: data race yang bisa crash, bukan sekadar warning.
-        guard let proxy = conn.remoteObjectProxyWithErrorHandler({ e in
-            conn.invalidate(); once.call(false, e.localizedDescription)
-        }) as? FreePNHelperProtocol else { conn.invalidate(); once.call(false, "xpc"); return }
+        guard let proxy = HelperClient.shared.proxy(errorHandler: { e in
+            once.call(false, e.localizedDescription)
+        }) else { once.call(false, "xpc"); return }
         proxy.setMAC(interface: iface, mac: mac) { ok, msg in
-            conn.invalidate(); once.call(ok, msg)
+            once.call(ok, msg)
         }
         // Helper bisa menggantung (menahan lock MAC, XPC tersendat). Tanpa
         // batas ini, pemanggil yang menunggu (mis. tombol Sambung saat opsi
@@ -738,14 +731,11 @@ public enum MacSpoofClient {
     public static func restoreMAC(iface: String, reply: @escaping (Bool, String) -> Void) {
         let once = ReplyOnce(reply)
         guard Validators.isValidInterface(iface) else { once.call(false, "iface"); return }
-        let conn = NSXPCConnection(machServiceName: AppConstants.helperMachService, options: .privileged)
-        conn.remoteObjectInterface = NSXPCInterface(with: FreePNHelperProtocol.self)
-        conn.resume()
-        guard let proxy = conn.remoteObjectProxyWithErrorHandler({ e in
-            conn.invalidate(); once.call(false, e.localizedDescription)
-        }) as? FreePNHelperProtocol else { conn.invalidate(); once.call(false, "xpc"); return }
+        guard let proxy = HelperClient.shared.proxy(errorHandler: { e in
+            once.call(false, e.localizedDescription)
+        }) else { once.call(false, "xpc"); return }
         proxy.restoreMAC(interface: iface) { ok, msg in
-            conn.invalidate(); once.call(ok, msg)
+            once.call(ok, msg)
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 8) { once.call(false, "timeout") }
     }

@@ -5886,3 +5886,48 @@ negara minoritas. Ini aproksimasi yang didokumentasikan, bukan klaim presisi.
    proses selesai (kelas deadlock D61).
 
 **Verifikasi.** 600 test lulus (3 baru), localization EN == ID, build sukses.
+
+## D107 — Satu koneksi XPC bersama ke helper
+
+**Latar.** Setiap operasi helper (poll status watchdog tiap 5 dtk, stop, start,
+MAC, health) dulu membuka `NSXPCConnection` baru lalu menutupnya. Helper
+membatasi 8 koneksi hidup; beberapa operasi yang tumpang tindih bisa menabrak
+batas itu dan koneksi berikutnya DITOLAK ("over connection limit") padahal
+helper sehat.
+
+**Keputusan.** `HelperClient.shared` menyimpan SATU `NSXPCConnection`.
+
+- `invalidationHandler` / `interruptionHandler` membuang koneksi dari cache;
+  panggilan berikutnya membuat yang baru. Keduanya memakai `[weak self]` dan
+  `[weak conn]` supaya tidak ada siklus koneksi -> handler -> koneksi.
+- Error handler per panggilan meng-invalidate koneksi (error XPC hampir selalu
+  berarti koneksi rusak) lalu meneruskan error ke pemanggil.
+- Reply, timeout, dan `ResumeGuard` per panggilan TIDAK berubah.
+- `resume()` dijalankan di luar lock karena bisa memicu handler di atas.
+
+**Batas.** Lifecycle XPC tidak bisa diuji unit tanpa helper terpasang;
+diverifikasi lewat build + seluruh test suite (tidak ada test yang menyentuh
+XPC langsung), dan penanganan error tetap per panggilan.
+
+## D108 — Kenapa pemecahan AppState ke beberapa STORE belum dikerjakan
+
+Berkasnya sudah dipecah (D104), tapi kepemilikan state-nya belum. Setelah
+merancangnya secara konkret, ada dua penghalang nyata:
+
+1. **Value-type store di dalam `@Published` tidak bisa menyimpan cache.**
+   `ServerCatalog` sebagai struct berisi cache `filteredNodes`/`bestLatency`
+   harus `mutating` saat cache diisi. Kalau struct itu disimpan di properti
+   `@Published` AppState, pengisian cache SAAT body dievaluasi memicu
+   `objectWillChange` di tengah update view ("Publishing changes from within
+   view updates") dan berpotensi loop. Reference type menghindari ini, tapi
+   membawa ke poin 2.
+2. **Reference-type store mengharuskan view berganti sumber observasi.**
+   Menjadi `ObservableObject` sendiri berarti setiap view harus
+   `@EnvironmentObject` store itu (`state.nodes` -> `catalog.nodes`, dst),
+   dan perubahan di dalam store tidak lagi lewat relay selektif AppState.
+   Itu mengubah hampir semua view dan cara invalidasi bekerja.
+
+Keduanya bukan perbaikan kecil: perlu verifikasi layar per layar di GUI, yang
+tidak bisa dilakukan di sini. Yang sudah dikerjakan: pemecahan berkas (D104),
+pembersihan sisa temuan (D106), dan reuse koneksi XPC (D107). Store split tetap
+di roadmap.

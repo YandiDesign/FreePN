@@ -156,30 +156,19 @@ public final class ConnectionManager: ObservableObject {
 
     public init() {}
 
-    private func xpc() -> NSXPCConnection {
-        let c = NSXPCConnection(machServiceName: AppConstants.helperMachService, options: .privileged)
-        c.remoteObjectInterface = NSXPCInterface(with: FreePNHelperProtocol.self)
-        // Verifikasi code-signing dasar di sisi app (helper juga memverifikasi balik).
-        return c
-    }
-
     /// Stop core lama di helper dan TUNGGU selesai (maks 3 dtk).
     /// Fire-and-forget DILARANG: stop yang datang terlambat membunuh core
     /// yang baru di-spawn (SIGTERM → exit 0, log kosong, lalu verify-timeout).
     /// Itu penyebab "Helper: verify-timeout" padahal helper terpasang.
     private func stopHelperCore() async {
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            let conn = xpc(); conn.resume()
             // ResumeGuard, BUKAN `var done` biasa: reply XPC dan timer timeout
             // datang dari thread berbeda dan bisa bersamaan. Me-resume
             // CheckedContinuation dua kali adalah FATAL ERROR, dan `if !done`
             // tanpa lock tidak mencegahnya (baca-tulis dari dua thread).
             let resumed = ResumeGuard<Void>(cont)
-            let finish: () -> Void = {
-                conn.invalidate()
-                resumed.resume(())
-            }
-            guard let proxy = conn.remoteObjectProxyWithErrorHandler({ _ in finish() }) as? FreePNHelperProtocol else {
+            let finish: () -> Void = { resumed.resume(()) }
+            guard let proxy = HelperClient.shared.proxy(errorHandler: { _ in finish() }) else {
                 finish(); return
             }
             proxy.stopCore { _, _ in finish() }
@@ -287,21 +276,16 @@ public final class ConnectionManager: ObservableObject {
     // MARK: - Inti: daemon root + sing-box TUN
 
     private func attemptXPCCore(configPath: String, id: UUID) {
-        let conn = xpc()
-        conn.resume()
-        guard let proxy = conn.remoteObjectProxyWithErrorHandler({ err in
+        guard let proxy = HelperClient.shared.proxy(errorHandler: { err in
             Task { @MainActor [weak self] in
-                conn.invalidate()
                 self?.handleXPCFailure(id: id, detail: err.localizedDescription)
             }
-        }) as? FreePNHelperProtocol else {
-            conn.invalidate()
+        }) else {
             handleXPCFailure(id: id, detail: L10n.string("error_helper_unavailable"))
             return
         }
         proxy.startCore(configPath: configPath) { ok, msg in
             Task { @MainActor [weak self] in
-                conn.invalidate()
                 guard let self = self, self.attemptID == id else { return }
                 if ok {
                     // JANGAN langsung setConnected saat spawn: proses bisa mati
@@ -552,19 +536,15 @@ public final class ConnectionManager: ObservableObject {
         apiFailCount = 0
         if status != .connected && status != .error { status = .disconnected; stopStats(); return }
         status = .disconnecting
-        let conn = xpc(); conn.resume()
-        guard let proxy = conn.remoteObjectProxyWithErrorHandler({ _ in
+        guard let proxy = HelperClient.shared.proxy(errorHandler: { _ in
             Task { @MainActor [weak self] in
-                conn.invalidate()
                 self?.status = .disconnected; self?.stopStats()
             }
-        }) as? FreePNHelperProtocol else {
-            conn.invalidate()
+        }) else {
             status = .disconnected; stopStats(); return
         }
         proxy.stopCore { _, _ in
             Task { @MainActor [weak self] in
-                conn.invalidate()
                 self?.status = .disconnected
                 self?.connectedSince = nil
                 self?.stopStats()
@@ -841,7 +821,6 @@ public final class ConnectionManager: ObservableObject {
 
     private func helperCoreStatus() async -> (Bool, String, Bool) {
         await withCheckedContinuation { cont in
-            let conn = xpc(); conn.resume()
             // Batas waktu WAJIB. Tanpa ini, kalau reply XPC hilang (helper
             // crash, koneksi terputus) continuation TIDAK PERNAH di-resume —
             // `verifyHelperCoreThenConnect` menggantung selamanya, dan
@@ -849,26 +828,15 @@ public final class ConnectionManager: ObservableObject {
             // continuation menggantung baru setiap tick (D61).
             let resumed = ResumeGuard<(Bool, String, Bool)>(cont)
             DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
-                // Koneksi WAJIB ikut di-invalidasi di sini. Versi lama hanya
-                // me-resume tanpa invalidate: kalau reply-nya memang tidak
-                // pernah datang, koneksi (mach port) bocor di sisi app DAN
-                // slot-nya nyangkut di `live` sisi helper — bocor berulang
-                // bisa mendorong helper ke batas 8 koneksi lalu koneksi
-                // berikutnya DITOLAK ("over connection limit") padahal
-                // helper sehat.
-                conn.invalidate()
                 resumed.resume((false, "", false))
             }
-            guard let proxy = conn.remoteObjectProxyWithErrorHandler({ _ in
-                conn.invalidate()
+            guard let proxy = HelperClient.shared.proxy(errorHandler: { _ in
                 resumed.resume((false, "", false))
-            }) as? FreePNHelperProtocol else {
-                conn.invalidate()
+            }) else {
                 resumed.resume((false, "", false))
                 return
             }
             proxy.coreStatus { running, msg in
-                conn.invalidate()
                 resumed.resume((running, msg, true))
             }
         }
@@ -1042,6 +1010,69 @@ final class ResumeGuard<Value> {
         done = true
         lock.unlock()
         cont.resume(returning: value)
+    }
+}
+
+/// Satu koneksi XPC bersama ke helper root.
+///
+/// KENAPA BERSAMA: tiap panggilan dulu membuka `NSXPCConnection` baru, dan
+/// helper membatasi 8 koneksi hidup (`HelperDelegate.maxConnections`). Poll
+/// status watchdog (tiap 5 detik) + stop + MAC + health check bisa menabrak
+/// batas itu, dan koneksi berikutnya DITOLAK ("over connection limit")
+/// padahal helper sehat. Satu koneksi = satu slot tetap.
+///
+/// Yang TIDAK berubah: tiap panggilan tetap punya reply, error handler, dan
+/// timeout sendiri. Koneksi yang invalid (helper di-restart / dicopot)
+/// dibuang dari cache, dan panggilan berikutnya membuat yang baru.
+final class HelperClient {
+    static let shared = HelperClient()
+    private let lock = NSLock()
+    private var connection: NSXPCConnection?
+
+    /// Proxy siap pakai. `nil` bila interface tidak tersedia (praktis tidak
+    /// pernah terjadi; pemanggil tetap menangani dengan jatuh ke error).
+    func proxy(errorHandler: @escaping (Error) -> Void) -> FreePNHelperProtocol? {
+        let conn = currentConnection()
+        // Error XPC hampir selalu berarti koneksinya rusak: invalidate supaya
+        // panggilan berikutnya mulai dari koneksi baru, lalu teruskan error ke
+        // pemanggil. Tidak ada lock yang dipegang di sini.
+        return conn.remoteObjectProxyWithErrorHandler({ [weak conn] err in
+            conn?.invalidate()
+            errorHandler(err)
+        }) as? FreePNHelperProtocol
+    }
+
+    private func currentConnection() -> NSXPCConnection {
+        lock.lock()
+        if let existing = connection {
+            lock.unlock()
+            return existing
+        }
+        let conn = NSXPCConnection(machServiceName: AppConstants.helperMachService,
+                                   options: .privileged)
+        conn.remoteObjectInterface = NSXPCInterface(with: FreePNHelperProtocol.self)
+        // [weak self] dan [weak conn] WAJIB: handler disimpan KONEKSI, jadi
+        // menangkap keduanya kuat = siklus koneksi -> handler -> koneksi.
+        conn.invalidationHandler = { [weak self, weak conn] in
+            guard let self else { return }
+            self.lock.lock()
+            if self.connection === conn { self.connection = nil }
+            self.lock.unlock()
+        }
+        // Interupsi (helper restart) belum tentu invalid, tapi koneksi itu
+        // tidak lagi bisa dipercaya: lupakan, biar panggilan berikutnya
+        // membuat yang baru. Yang lama akan dealloc+invalidate sendiri.
+        conn.interruptionHandler = { [weak self, weak conn] in
+            guard let self else { return }
+            self.lock.lock()
+            if self.connection === conn { self.connection = nil }
+            self.lock.unlock()
+        }
+        connection = conn
+        lock.unlock()
+        // resume() di LUAR lock: ia bisa memicu handler di atas.
+        conn.resume()
+        return conn
     }
 }
 
