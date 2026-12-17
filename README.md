@@ -94,6 +94,7 @@ It does **not** run or sell its own VPN servers. Instead it aggregates **free pu
 - **Traffic** — real-time up/down graph, session totals, live connection list (via the sing-box Clash API)
 - **Menu bar extra** — status, connect, quick connect, ping all, quit
 - **Health check panel** — helper version, core presence, ports, and one-click fixes
+- **Shortcuts / App Intents** — Connect, Disconnect, and Ping All from the Shortcuts app
 - **Configuration archive** — export/import sources, settings, favorites, split rules, MAC history, servers and ping results as one JSON file (Settings → Security & Data)
 - App UI available in **English and Bahasa Indonesia** (switchable live)
 - Accessibility: Reduce Transparency / Reduce Motion honored, VoiceOver labels
@@ -184,7 +185,7 @@ sudo ./scripts/install-helper.sh --uninstall   # remove
 > [!NOTE]
 > Re-install the helper after the helper binary changes. If Connect reports "helper unavailable", install it again or check `launchctl print system/com.freepn.helper`.
 
-**Run the tests** (623 unit tests / 35 files: parsers, config builder, real `sing-box check` validation, split-tunnel decisions, ping honesty, localization parity, helper security):
+**Run the tests** (624 unit tests / 35 files: parsers, config builder, real `sing-box check` validation, split-tunnel decisions, ping honesty, localization parity, helper security):
 
 ```bash
 xcodebuild -project FreePN.xcodeproj -scheme FreePN -destination 'platform=macOS' test
@@ -217,7 +218,7 @@ FreePN/                   App source
   Vendor/DotMap/          vendored MIT dotted-map renderer
 FreePNHelper/             root XPC daemon (runs the core, MAC spoofing)
 Shared/                   XPC protocol, split-tunnel logic, validators
-FreePNTests/              35 test files / 623 tests
+FreePNTests/              35 test files / 624 tests
 scripts/                  build-core · run-local · install-helper · make-dmg · notarize · geoip
 DECISIONS.md              engineering log — 98 documented decisions
 LICENSES/                 third-party licenses and attributions

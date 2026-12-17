@@ -1048,3 +1048,17 @@ final class FavoritesFilterTests: XCTestCase {
         XCTAssertTrue(state.catalog.favoriteIDs.isEmpty)
     }
 }
+
+/// Jembatan App Intents harus LEMAH: ia tidak boleh memperpanjang umur AppState.
+/// Ini satu-satunya sifat lifecycle-nya yang bisa diuji tanpa GUI Shortcuts.
+final class AppStateBridgeTests: XCTestCase {
+    @MainActor
+    func testBridgeDoesNotRetainAppState() {
+        isolateStorage()
+        var state: AppState? = AppState()
+        AppStateBridge.current = state
+        XCTAssertNotNil(AppStateBridge.current)
+        state = nil
+        XCTAssertNil(AppStateBridge.current, "weak: jembatan tidak boleh menahan AppState")
+    }
+}

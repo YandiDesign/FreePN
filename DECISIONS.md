@@ -6105,3 +6105,27 @@ berisi akun yang dipakai berulang kali.
   cermin membuang cache.
 
 **Verifikasi.** 623 test lulus (2 baru), build sukses, localization EN == ID.
+
+## D116 — Shortcuts / App Intents
+
+**Keputusan.** Tiga intent diekspos: **Connect** (Quick Connect ke node terbaik),
+**Disconnect**, dan **Ping All** (mulai di latar, tidak menunggu selesai).
+
+- Intent berjalan di dalam proses app, tapi tidak punya akses ke
+  `@StateObject` milik `FreePNApp`. `AppStateBridge` (weak, diisi dari
+  `ContentView.onAppear`) menjadi titik temunya. Lemah supaya jembatan tidak
+  memperpanjang umur state.
+- `openAppWhenRun = true` untuk ketiganya: intent butuh state app. Karena app
+  yang baru diluncurkan belum tentu sudah menampilkan window, intent menunggu
+  jembatan terisi (maks 5 dtk) sebelum menyerah dengan pesan jelas.
+- Ping All sengaja tidak ditunggu: satu putaran bisa bermenit-menit dan
+  Shortcut akan terlihat menggantung.
+- Signature diturunkan dari `AppIntents.swiftinterface` di SDK macOS 13 yang
+  terpasang (bukan dari ingatan): `title`, `openAppWhenRun`,
+  `description: IntentDescription?`, dan
+  `AppShortcut(intent:phrases:shortTitle:systemImageName:)`.
+
+**Verifikasi.** Build sukses, dan `Metadata.appintents/extract.actionsdata`
+di dalam app hasil build memuat ketiga intent beserta frasanya (Xcode
+mengekstraknya otomatis). Satu test unit untuk sifat `weak` jembatan.
+Menjalankan Shortcuts-nya sendiri tidak bisa dilakukan di lingkungan ini.

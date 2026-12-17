@@ -94,6 +94,7 @@ FreePN **tidak** menjalankan atau menjual server VPN sendiri. Aplikasi ini mengu
 - **Traffic** — grafik up/down real-time, total sesi, daftar koneksi aktif (lewat Clash API sing-box)
 - **Menu bar extra** — status, connect, quick connect, ping all, quit
 - **Panel health check** — versi helper, keberadaan core, port, dan perbaikan sekali-klik
+- **Shortcuts / App Intents** — Sambung, Putus, dan Ping All dari app Shortcuts
 - **Arsip konfigurasi** — ekspor/impor sumber, pengaturan, favorit, aturan split, riwayat MAC, server, dan hasil ping sebagai satu berkas JSON (Pengaturan → Keamanan & Data)
 - UI aplikasi tersedia dalam **Bahasa Indonesia dan English** (bisa diganti langsung)
 - Aksesibilitas: Reduce Transparency / Reduce Motion dihormati, label VoiceOver
@@ -184,7 +185,7 @@ sudo ./scripts/install-helper.sh --uninstall   # copot
 > [!NOTE]
 > Pasang ulang helper setelah binary helper berubah. Kalau Connect melaporkan "helper unavailable", pasang lagi atau cek `launchctl print system/com.freepn.helper`.
 
-**Jalankan test** (623 unit test / 35 file: parser, config builder, validasi `sing-box check` sungguhan, keputusan split-tunnel, kejujuran ping, paritas lokalisasi, keamanan helper):
+**Jalankan test** (624 unit test / 35 file: parser, config builder, validasi `sing-box check` sungguhan, keputusan split-tunnel, kejujuran ping, paritas lokalisasi, keamanan helper):
 
 ```bash
 xcodebuild -project FreePN.xcodeproj -scheme FreePN -destination 'platform=macOS' test
@@ -217,7 +218,7 @@ FreePN/                   Sumber aplikasi
   Vendor/DotMap/          renderer peta titik-titik MIT (vendored)
 FreePNHelper/             daemon XPC root (jalankan core, MAC spoofing)
 Shared/                   protokol XPC, logika split-tunnel, validator
-FreePNTests/              35 file test / 623 test
+FreePNTests/              35 file test / 624 test
 scripts/                  build-core · run-local · install-helper · make-dmg · notarize · geoip
 DECISIONS.md              catatan rekayasa — 98 keputusan terdokumentasi
 LICENSES/                 lisensi pihak ketiga dan atribusi

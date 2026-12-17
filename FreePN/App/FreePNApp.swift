@@ -30,6 +30,8 @@ struct FreePNApp: App {
                 // jadi satu-satunya cara jujur adalah memaksa gelap.
                 .preferredColorScheme(.dark)
                 .onAppear {
+                    // Jembatan untuk App Intents/Shortcuts (lihat AppIntents.swift).
+                    AppStateBridge.current = state
                     state.connection.startPathMonitor()
                     if state.hasOnboarded { state.startAutoRefreshIfNeeded() }
                     // Cek izin saat app dibuka: yang belum beres langsung terlihat.
