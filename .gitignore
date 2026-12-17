@@ -21,3 +21,6 @@ __pycache__/
 
 # Cloudflare wrangler local state
 .wrangler/
+
+# Serena MCP local state
+.serena/
