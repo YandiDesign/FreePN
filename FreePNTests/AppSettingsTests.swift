@@ -832,3 +832,59 @@ final class ServerCatalogTests: XCTestCase {
         XCTAssertFalse(c.sort.ascending, "klik kolom yang sama membalik arah")
     }
 }
+
+/// `SplitStore` kini pemilik tunggal split, profil, dan riwayat (D110), jadi
+/// bisa diuji tanpa AppState.
+final class SplitStoreTests: XCTestCase {
+    @MainActor
+    func testProfilesReplaceByNameAndDelete() {
+        isolateStorage()
+        let s = SplitStore()
+        s.split = SplitTunnelConfig(mode: .inclusive, inclusiveApps: ["/A.app"])
+        s.saveProfile(name: " Dev ")
+        XCTAssertEqual(s.profiles.map(\.name), ["Dev"])
+        XCTAssertEqual(s.profiles.first?.config.inclusiveApps, ["/A.app"])
+        // Nama sama (beda kapital/spasi) menggantikan, bukan menduplikasi.
+        s.split = SplitTunnelConfig(mode: .exclusive, exclusiveApps: ["/B.app"])
+        s.saveProfile(name: "dev")
+        XCTAssertEqual(s.profiles.count, 1)
+        XCTAssertEqual(s.profiles.first?.name, "dev")
+        XCTAssertEqual(s.profiles.first?.config.exclusiveApps, ["/B.app"])
+        s.deleteProfile(id: s.profiles[0].id)
+        XCTAssertTrue(s.profiles.isEmpty)
+    }
+
+    @MainActor
+    func testChangeLogIsTrimmedAndPersisted() {
+        isolateStorage()
+        let s = SplitStore()
+        for i in 0..<(SplitChangeLog.limit + 5) {
+            s.recordChange(appName: "A\(i)", bundlePath: "/A\(i).app", action: .enable)
+        }
+        XCTAssertEqual(s.changes.count, SplitChangeLog.limit)
+        XCTAssertEqual(s.changes.last?.appName, "A\(SplitChangeLog.limit + 4)")
+        XCTAssertEqual(SplitChangeLog.load().count, SplitChangeLog.limit,
+                       "riwayat harus tertulis ke disk, bukan hanya di memori")
+    }
+
+    @MainActor
+    func testSplitAndProfilesSurviveReload() async {
+        isolateStorage()
+        let a = SplitStore()
+        a.split = SplitTunnelConfig(mode: .inclusive, inclusiveApps: ["/X.app"])
+        a.saveSplit()
+        a.saveProfile(name: "P")
+        let dir = AppStorage.directory
+        let deadline = Date().addingTimeInterval(5)
+        while (!FileManager.default.fileExists(atPath: dir.appendingPathComponent("split.json").path)
+               || !FileManager.default.fileExists(atPath: dir.appendingPathComponent("split_profiles.json").path)),
+              Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+
+        let b = SplitStore()
+        await b.load()
+        XCTAssertEqual(b.split.inclusiveApps, ["/X.app"])
+        XCTAssertEqual(b.profiles.map(\.name), ["P"])
+    }
+}

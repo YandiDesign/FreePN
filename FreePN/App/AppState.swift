@@ -107,9 +107,25 @@ public final class AppState: ObservableObject {
     func rebuildSourceNames() { catalog.rebuildSourceNames() }
 
     @Published public var favorites: Set<String> = []
-    @Published public var split: SplitTunnelConfig = SplitTunnelConfig()
-    /// Profil Split Tunneling yang disimpan user (preset).
-    @Published public var splitProfiles: [SplitProfile] = []
+
+    /// State Split Tunneling: konfigurasi, profil, dan riwayat perubahan.
+    ///
+    /// D110: kepemilikan state ini pindah ke `SplitStore` yang mandiri (pola
+    /// yang sama dengan `ServerCatalog`, D109). `AppState` meneruskan
+    /// perubahannya lewat relay, jadi seluruh view tetap memakai
+    /// `state.split` / `state.splitProfiles` / `state.splitChanges`.
+    public let splitStore = SplitStore()
+
+    public var split: SplitTunnelConfig {
+        get { splitStore.split } set { splitStore.split = newValue }
+    }
+    public var splitProfiles: [SplitProfile] {
+        get { splitStore.profiles } set { splitStore.profiles = newValue }
+    }
+    public var splitChanges: [SplitChangeLog.Entry] {
+        get { splitStore.changes } set { splitStore.changes = newValue }
+    }
+
     @Published public var settings: AppSettings = AppSettings() {
         didSet {
             // Satu-satunya pengaturan yang memengaruhi daftar server.
@@ -181,52 +197,22 @@ public final class AppState: ObservableObject {
     public let connection = ConnectionManager()
     public let health = HealthChecker()
 
-    /// Riwayat perubahan aturan split, newest-last.
-    ///
-    /// Disimpan (bukan hanya di memori) karena gunanya justru untuk dicari
-    /// belakangan: "kenapa app saya tidak lewat VPN tadi?" baru bisa dijawab
-    /// kalau jejaknya masih ada setelah app ditutup.
-    @Published public var splitChanges: [SplitChangeLog.Entry] = []
-
-    /// Catat satu perubahan aturan split.
-    ///
-    /// `isDomain` menentukan ENTRI mana yang dipakai, bukan memodifikasi
-    /// entri: satu perubahan domain dan satu perubahan app punya teks
-    /// penjelasan berbeda, jadi keduanya harus dibedakan sejak awal.
+    /// Catat satu perubahan aturan split (diteruskan ke `SplitStore`).
     public func recordSplitChange(appName: String, bundlePath: String,
                                   mode: SplitMode = .exclusive,
                                   action: SplitChangeLog.Action,
                                   isDomain: Bool = false) {
-        let entry = SplitChangeLog.Entry(appName: appName, bundlePath: bundlePath,
-                                         mode: mode, action: action, isDomain: isDomain)
-        splitChanges.append(entry)
-        if splitChanges.count > SplitChangeLog.limit {
-            splitChanges.removeFirst(splitChanges.count - SplitChangeLog.limit)
-        }
-        SplitChangeLog.save(splitChanges)
+        splitStore.recordChange(appName: appName, bundlePath: bundlePath,
+                                mode: mode, action: action, isDomain: isDomain)
     }
 
-    // MARK: - Profil Split Tunneling
-
-    /// Simpan keadaan split saat ini sebagai profil bernama.
-    ///
-    /// Nama yang sama (tanpa peduli huruf besar/kecil) MENGGANTI profil lama:
-    /// dua profil bernama sama tidak bisa dibedakan di daftar dan salah satunya
-    /// selalu tak terjangkau.
     @discardableResult
     public func saveSplitProfile(name: String) -> SplitProfile? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let profile = SplitProfile(name: trimmed, config: split)
-        splitProfiles.removeAll { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }
-        splitProfiles.append(profile)
-        persist(onlySplitProfiles: true)
-        return profile
+        splitStore.saveProfile(name: name)
     }
 
     public func deleteSplitProfile(id: UUID) {
-        splitProfiles.removeAll { $0.id == id }
-        persist(onlySplitProfiles: true)
+        splitStore.deleteProfile(id: id)
     }
 
     /// Wrapper tipis untuk `SplitMode.usesVPN` — definisi tunggal-nya
@@ -246,14 +232,12 @@ public final class AppState: ObservableObject {
     private let sourcesStore = JSONStore<[VPNSubscriptionSource]>(filename: "sources.json")
     private let favStore = JSONStore<[String]>(filename: "favorites.json")
     private let settingsStore = JSONStore<AppSettings>(filename: "settings.json")
-    private let splitStore = JSONStore<SplitTunnelConfig>(filename: "split.json")
     private let macHistoryStore = JSONStore<[MACHistoryEntry]>(filename: "mac_history.json")
     /// Hasil ping terakhir. Dulu tidak disimpan sama sekali: setiap restart app
     /// kembali ke "belum teruji" dan satu putaran Ping All yang bisa memakan
     /// menit harus diulang dari nol. `PingResult` sudah punya decoder toleran
     /// untuk file ini sejak lama — store-nya saja yang hilang.
     private let pingStore = JSONStore<[String: PingResult]>(filename: "ping.json")
-    private let splitProfilesStore = JSONStore<[SplitProfile]>(filename: "split_profiles.json")
 
     /// Umur maksimum satu verdict ping yang masih ditampilkan setelah restart.
     ///
@@ -289,11 +273,7 @@ public final class AppState: ObservableObject {
             return ServerCatalog.failoverChoice(among: self.nodes, ping: self.ping,
                                        excluding: failed.id)
         }
-        // Riwayat split dibaca sinkron dan kecil (maks 100 entri, ~30 KB).
-        // Tidak lewat `hydrationTask` seperti store lain karena panel log di
-        // Split Tunneling bisa terbuka sebelum hidrasi selesai, dan log yang
-        // setengah muncul lebih membingungkan daripada yang telat 1 frame.
-        self.splitChanges = SplitChangeLog.load()
+        // Riwayat split sudah dimuat oleh `SplitStore.init` (sinkron, kecil).
         purgeLegacyCache()
         loadPersistedState()
     }
@@ -307,13 +287,15 @@ public final class AppState: ObservableObject {
             async let savedSources = sourcesStore.loadAsync(defaultValue: [VPNSubscriptionSource]())
             async let savedFavorites = favStore.loadAsync(defaultValue: [String]())
             async let savedSettings = settingsStore.loadAsync(defaultValue: AppSettings())
-            async let savedSplit = splitStore.loadAsync(defaultValue: SplitTunnelConfig())
             async let savedMAC = macHistoryStore.loadAsync(defaultValue: [MACHistoryEntry]())
             async let savedPing = pingStore.loadAsync(defaultValue: [String: PingResult]())
-            async let savedProfiles = splitProfilesStore.loadAsync(defaultValue: [SplitProfile]())
 
-            let (n, src, fav, cfg, sp, mac, sping, profiles) = await (savedNodes, savedSources, savedFavorites,
-                                                      savedSettings, savedSplit, savedMAC, savedPing, savedProfiles)
+            // Split punya store sendiri (D110). Ia dimuat paralel dengan yang
+            // lain: `async let` di atas sudah berjalan, jadi menunggu di sini
+            // tidak menyerialkan unduhan mereka.
+            await splitStore.load()
+            let (n, src, fav, cfg, mac, sping) = await (savedNodes, savedSources, savedFavorites,
+                                                      savedSettings, savedMAC, savedPing)
             guard self.isHydrating == false else { return }
             self.isHydrating = true
             defer { self.isHydrating = false }
@@ -329,7 +311,7 @@ public final class AppState: ObservableObject {
             // Migrasi: inklusif-kosong = tidak ada trafik lewat VPN (bug
             // laporan "tersambung tapi IP tak berubah"). Kembalikan ke
             // eksklusif (VPN penuh).
-            var split = sp
+            var split = self.split
             // `hasAnyActiveSelection`, bukan `activeApps.isEmpty`: sejak domain
             // jadi bagian split, daftar app kosong tidak lagi berarti bypass
             // semua. Tanpa baris ini, user yang sengaja memilih mode inklusif
@@ -337,11 +319,10 @@ public final class AppState: ObservableObject {
             // eksklusif tanpa sebab — persis gejala "aturannya tidak nyala".
             if split.mode == .inclusive && !split.hasAnyActiveSelection {
                 split = SplitTunnelConfig(mode: .exclusive)
-                splitStore.save(split)
+                self.split = split
+                splitStore.saveSplit()
             }
-            self.split = split
             self.macHistory = mac
-            self.splitProfiles = profiles
             self.rebuildSourceNames()
             // `rebuildNodeIndex` tidak perlu: didSet `nodes` di katalog sudah
             // membangunnya saat baris di atas dipasang.
@@ -408,6 +389,7 @@ public final class AppState: ObservableObject {
     private func relayChildChanges() {
         relayConnection()
         relay(catalog)
+        relay(splitStore)
         relay(health)
         relay(probe)
     }
@@ -485,9 +467,9 @@ public final class AppState: ObservableObject {
         UserDefaults.standard.set(hasOnboarded, forKey: "freepn.onboarded")
         nodesStore.save(nodes); sourcesStore.save(sources)
         favStore.save(Array(favorites)); settingsStore.save(settings)
-        splitStore.save(split); macHistoryStore.save(macHistory)
+        splitStore.saveSplit(); macHistoryStore.save(macHistory)
         pingStore.save(ping)
-        splitProfilesStore.save(splitProfiles)
+        splitStore.saveProfiles()
         rebuildSourceNames()
     }
 
@@ -506,7 +488,7 @@ public final class AppState: ObservableObject {
 
     public func persist(onlySplit: Bool) {
         guard onlySplit else { return }
-        splitStore.save(split)
+        splitStore.saveSplit()
     }
 
     public func persist(onlyNodes: Bool) {
@@ -537,7 +519,7 @@ public final class AppState: ObservableObject {
 
     public func persist(onlySplitProfiles: Bool) {
         guard onlySplitProfiles else { return }
-        splitProfilesStore.save(splitProfiles)
+        splitStore.saveProfiles()
     }
 
     // MARK: - Arsip konfigurasi (ekspor / impor)

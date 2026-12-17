@@ -5970,3 +5970,31 @@ memindahkannya hanya menambah jalur sinkronisasi. Ping run bookkeeping
 **Verifikasi.** Build + seluruh test suite lulus, termasuk test baru yang
 memakai `ServerCatalog` langsung (filter, pembuangan cache saat ping berubah,
 "sembunyikan mati", pilihan, dan arah urut).
+
+## D110 — `SplitStore`: split, profil, dan riwayat pindah dari AppState
+
+**Latar.** Setelah `ServerCatalog` (D109), state Split masih di `AppState`
+beserta dua `JSONStore` dan riwayat perubahan yang ditulis ke berkas sendiri.
+
+**Keputusan.** `SplitStore` (`ObservableObject`) memiliki:
+
+- `split` (SplitTunnelConfig aktif), `profiles` (preset), `changes` (riwayat);
+- penyimpanannya sendiri: `split.json` dan `split_profiles.json` (lewat
+  `JSONStore` yang bisa dialihkan `AppStorage`), plus penulisan riwayat lewat
+  `SplitChangeLog`;
+- operasi yang selama ini ada di AppState: `recordChange`, `saveProfile`,
+  `deleteProfile`.
+
+`AppState` menyimpan `splitStore`, meneruskan propertinya (`split`,
+`splitProfiles`, `splitChanges`), meneruskan method-nya, dan me-relay
+`objectWillChange`-nya di jalur yang sama dengan katalog. View tidak berubah
+(satu-satunya perbedaan internal: `$state.split.mode` sekarang melewati
+forwarding property, yang tetap `ReferenceWritableKeyPath`).
+
+**Kenapa tidak sekalian memindahkan `macHistory`/`favorites`.** Keduanya kecil,
+tidak punya turunan, dan tidak punya logika sendiri; membungkusnya menjadi
+store hanya menambah lapisan tanpa memisahkan tanggung jawab apa pun.
+
+**Verifikasi.** Build + seluruh test suite lulus, termasuk 3 test baru
+`SplitStore` (profil menggantikan nama yang sama, hapus, riwayat dipotong dan
+ditulis ke disk, serta round-trip muat ulang dari disk).
