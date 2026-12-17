@@ -317,7 +317,10 @@ public struct ScreenHeader<Trailing: View>: View {
                     .foregroundColor(Palette.textTertiary)
             }
             Spacer(minLength: 12)
-            trailing
+            // Aksi header tidak boleh dimampatkan sampai label-nya terlipat
+            // dua baris (terlihat di "Grup manual baru" saat skala UI 140%).
+            // Kalau ruang kurang, judul yang mengalah dulu, bukan tombolnya.
+            trailing.fixedSize()
         }
     }
 }

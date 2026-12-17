@@ -6223,3 +6223,36 @@ lokalisasi. Screenshot di README masih versi lama (navy) dan perlu dibuat
 ulang dari GUI.
 
 **Verifikasi.** Build sukses tanpa warning, seluruh test suite lulus.
+
+## D120 — Lebar kolom tabel mengikuti skala UI (14-… 18-Des-2026)
+
+**Laporan.** Tabel layar Sumber terlihat tidak rapi: kapsul status menimpa kolom
+Keterangan, teks error merah bertumpuk dengan kapsul, dan tombol header
+terlipat dua baris.
+
+**Penyebab (dari data user, bukan tebakan).** `settings.json` memakai
+`uiScalePercent = 140`. Skala UI mengalikan UKURAN TEKS (`Theme.font`), tapi
+lebar kolom tabel ditulis sebagai konstanta poin tetap (34/230/110/…). Pada
+140% kapsul "Tidak tersedia" menjadi ±140pt di kolom 110pt, jadi ia meluber ke
+kolom sebelahnya; header pun berdesakan dan label tombol terlipat.
+
+**Keputusan.**
+
+- Lebar kolom dasar dipindah ke `enum Col` dan SELALU dipakai lewat
+  `w(_:) = base * Theme.uiScale` di tabel Sumber dan Server (header DAN baris,
+  satu sumber angka).
+- Tabel dibungkus `ScrollView(.horizontal)` dengan `frame(minWidth:)` sebesar
+  total kolom terskala. Saat skala besar, tabel bisa digeser; saat 100%,
+  perilakunya sama seperti sebelumnya (tidak ada scroll karena muat).
+- `ScreenHeader` memberi `fixedSize()` pada aksi di kanan: kalau ruang kurang,
+  judul yang mengalah, bukan label tombol yang terlipat.
+- `LoadBar` juga menskalakan lebar angka/labelnya mengikuti skala UI.
+
+**Catatan terpisah (bukan bug UI).** Teks relatif waktu tampil Inggris
+("1 month ago") karena `settings.json` berisi `language = en`, sementara
+string UI yang tampil masih Indonesia dari proses sebelumnya. Perubahan bahasa
+memang baru berlaku penuh setelah app dijalankan ulang (catatan yang sudah ada
+di Pengaturan). Formatter dengan locale `id` sendiri terbukti menghasilkan
+"1 bulan yang lalu".
+
+**Verifikasi.** Build tanpa warning, seluruh test suite lulus.

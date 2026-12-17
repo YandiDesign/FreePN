@@ -465,11 +465,29 @@ struct ServersView: View {
         static let action: CGFloat = 46
     }
 
+    /// Lebar kolom pada skala UI saat ini.
+    ///
+    /// Teks diskalakan `Theme.uiScale` (100…150%), frame tidak otomatis ikut.
+    /// Tanpa ini, pada 140% kapsul protokol dan sel latensi saling menimpa.
+    private static func w(_ base: CGFloat) -> CGFloat { base * Theme.uiScale }
+
+    /// Lebar minimum isi tabel pada skala saat ini (untuk scroll horizontal).
+    private static var tableMinWidth: CGFloat {
+        let fixed = Col.star + Col.country + Col.source + Col.nameMin
+            + Col.proto + Col.latency + Col.load + Col.action
+        // 7 jarak antar kolom + padding baris (14) & daftar (8) di dua sisi.
+        return w(fixed) + w(Col.spacing) * 7 + 44
+    }
+
     private var table: some View {
-        TableCard {
-            tableHeader
-        } content: {
-            if state.filteredNodes.isEmpty {
+        // Scroll horizontal: pada skala UI besar (mis. 140%) isi tabel lebih
+        // lebar dari jendela minimum. Bisa digeser jauh lebih baik daripada
+        // kolom yang saling menimpa.
+        ScrollView(.horizontal, showsIndicators: true) {
+            TableCard {
+                tableHeader
+            } content: {
+                if state.filteredNodes.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: state.isRefreshing ? "arrow.triangle.2.circlepath" : "magnifyingglass")
                         .font(.system(size: 20))
@@ -510,6 +528,10 @@ struct ServersView: View {
                     .padding(.vertical, 8)
                 }
             }
+            }
+            // Lebar minimum mengikuti skala teks: lebih lebar dari jendela
+            // berarti digeser, bukan dimampatkan.
+            .frame(minWidth: Self.tableMinWidth, maxWidth: .infinity)
         }
         .frame(maxHeight: .infinity)
     }
@@ -520,38 +542,38 @@ struct ServersView: View {
         // (padding horizontal 14) di dalam LazyVStack yang sudah diberi
         // padding 8 — header jadi diberi lapisan 8 tambahan supaya sejajar
         // vertikal, bukan bergeser.
-        HStack(spacing: Col.spacing) {
+        HStack(spacing: Self.w(Col.spacing)) {
             // Kolom bintang tidak diberi judul: lebarnya cuma 34pt, jadi
             // "Favorit" akan terpotong jadi "Fa…".
-            ColumnLabel("").frame(width: Col.star)
+            ColumnLabel("").frame(width: Self.w(Col.star))
             // Bendera, bukan "Negara / Kota": isinya cuma emoji flag, jadi
             // judul panjang hanya jadi ellipsis ("N…") di kolom 44pt.
             SortableColumn("col_country", key: .country,
                           isActive: state.sort.key == .country,
                           arrow: state.sort.arrow,
-                          toggle: { state.toggleSort(.country) }, width: Col.country)
+                          toggle: { state.toggleSort(.country) }, width: Self.w(Col.country))
             SortableColumn("col_source", key: .source,
                           isActive: state.sort.key == .source,
                           arrow: state.sort.arrow,
-                          toggle: { state.toggleSort(.source) }, width: Col.source)
+                          toggle: { state.toggleSort(.source) }, width: Self.w(Col.source))
             SortableColumn("col_name", key: .name,
                           isActive: state.sort.key == .name,
                           arrow: state.sort.arrow,
-                          toggle: { state.toggleSort(.name) }, minWidth: Col.nameMin)
+                          toggle: { state.toggleSort(.name) }, minWidth: Self.w(Col.nameMin))
             SortableColumn("col_proto", key: .proto,
                           isActive: state.sort.key == .proto,
                           arrow: state.sort.arrow,
-                          toggle: { state.toggleSort(.proto) }, width: Col.proto)
+                          toggle: { state.toggleSort(.proto) }, width: Self.w(Col.proto))
             SortableColumn("col_latency", key: .latency,
                           isActive: state.sort.key == .latency,
                           arrow: state.sort.arrow,
-                          toggle: { state.toggleSort(.latency) }, width: Col.latency)
+                          toggle: { state.toggleSort(.latency) }, width: Self.w(Col.latency))
             SortableColumn("col_load", key: .load,
                           isActive: state.sort.key == .load,
                           arrow: state.sort.arrow,
-                          toggle: { state.toggleSort(.load) }, width: Col.load)
+                          toggle: { state.toggleSort(.load) }, width: Self.w(Col.load))
             Spacer(minLength: 0)
-            ColumnLabel("col_action").frame(width: Col.action)
+            ColumnLabel("col_action").frame(width: Self.w(Col.action))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -614,9 +636,9 @@ struct ServersView: View {
     }
 
     private func row(_ n: ProxyNode, best: Int?) -> some View {
-        HStack(spacing: Col.spacing) {
+        HStack(spacing: Self.w(Col.spacing)) {
             FavoriteStar(active: state.favorites.contains(n.id)) { toggleFav(n) }
-                .frame(width: Col.star)
+                .frame(width: Self.w(Col.star))
 
             // Kolom ini Bendera, bukan tulisan (permintaan user): di tabel
             // 16.000 baris, nama negara memakan ruang yang jauh lebih mahal
@@ -626,7 +648,7 @@ struct ServersView: View {
             Text(CountryInfer.flagEmoji(for: n.countryCode))
                 .font(Theme.font(.callout))
                 .help(CountryInfer.displayName(for: n.countryCode) ?? n.name)
-                .frame(width: Col.country, alignment: .leading)
+                .frame(width: Self.w(Col.country), alignment: .leading)
 
             Text(state.sourceName(for: n.sourceID))
                 .font(Theme.font(.caption))
@@ -634,7 +656,7 @@ struct ServersView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(sourceURL(for: n))
-                .frame(width: Col.source, alignment: .leading)
+                .frame(width: Self.w(Col.source), alignment: .leading)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(n.name)
@@ -665,9 +687,9 @@ struct ServersView: View {
             // ini — yang menyerap ruang sisa. Tanpa itu VStack ini hanya
             // selebar teksnya, seluruh kolom di kanannya melenceng ke kiri
             // dibanding kolomnya di header.
-            .frame(minWidth: Col.nameMin, maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: Self.w(Col.nameMin), maxWidth: .infinity, alignment: .leading)
 
-            ProtocolBadge(n.proto).frame(width: Col.proto, alignment: .leading)
+            ProtocolBadge(n.proto).frame(width: Self.w(Col.proto), alignment: .leading)
 
             // Sel latensi diberi lebar & satu baris: "1.313 ms" tidak lagi
             // bisa membungkus dua baris dan mendorong kolom sebelahnya.
@@ -675,12 +697,12 @@ struct ServersView: View {
                         dead: state.ping[n.id]?.isDeadEnd == true,
                         approximate: state.ping[n.id]?.approximate == true)
                 .lineLimit(1)
-                .frame(width: Col.latency, alignment: .leading)
+                .frame(width: Self.w(Col.latency), alignment: .leading)
 
             LoadBar(fraction: ConnectView.load(ms: state.ping[n.id]?.webLatencyMs, best: best),
                     measured: state.ping[n.id]?.webLatencyMs != nil)
                 .help(Text("load_help"))
-                .frame(width: Col.load, alignment: .leading)
+                .frame(width: Self.w(Col.load), alignment: .leading)
 
             connectButton(for: n)
         }
@@ -872,7 +894,7 @@ struct ServersView: View {
 
     private func connectButton(for n: ProxyNode) -> some View {
         NodeConnectButton(status: connectState(for: n), size: 26) { connectPressed(n) }
-            .frame(width: Col.action, alignment: .trailing)
+            .frame(width: Self.w(Col.action), alignment: .trailing)
     }
 
     /// Keadaan tombol untuk node ini.

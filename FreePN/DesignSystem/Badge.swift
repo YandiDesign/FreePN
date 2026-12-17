@@ -247,14 +247,14 @@ public struct LoadBar: View {
     public var body: some View {
         if !measured {
             Text("—").foregroundColor(Palette.textTertiary)
-                .frame(width: 92, alignment: .leading)
+                .frame(width: Self.width, alignment: .leading)
         } else {
             HStack(spacing: 8) {
                 Text("\(Int((fraction * 100).rounded()))%")
                     .font(Theme.font(.caption, design: .monospaced))
                     .foregroundColor(Palette.textSecondary)
                     .monospacedDigit()
-                    .frame(width: 34, alignment: .trailing)
+                    .frame(width: 34 * Theme.uiScale, alignment: .trailing)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Palette.well)
@@ -266,10 +266,14 @@ public struct LoadBar: View {
                 }
                 .frame(height: 6)
             }
-            // Lebar ini harus cocok dengan slot kolom Beban di ServersView.
-            .frame(width: 92)
+            // Lebar ikut skala UI: pada 140% angka "100%" butuh ruang lebih,
+            // dan kolom yang tetap akan memotongnya.
+            .frame(width: Self.width)
         }
     }
+
+    /// Lebar isi pada skala UI saat ini.
+    static var width: CGFloat { 92 * Theme.uiScale }
 
     private var tint: Color {
         switch fraction {

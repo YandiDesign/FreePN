@@ -286,69 +286,104 @@ struct SourcesView: View {
                               RelativeDate.string(for: newest, language: state.settings.language))
     }
 
+    /// Lebar kolom DASAR (poin pada skala 100%). Selalu dipakai lewat `w(_:)`.
+    ///
+    /// Teks diskalakan `Theme.uiScale` (100…150%), frame TIDAK otomatis ikut.
+    /// Tanpa perkalian ini, pada 140% kapsul status meluber menimpa kolom
+    /// Keterangan dan label header berdesakan.
+    private enum Col {
+        static let spacing: CGFloat = 10
+        static let star: CGFloat = 34
+        static let source: CGFloat = 230
+        static let status: CGFloat = 110
+        static let detailMin: CGFloat = 210
+        static let detailMax: CGFloat = 290
+        static let updated: CGFloat = 110
+        static let enabled: CGFloat = 46
+        static let action: CGFloat = 98
+        static let actionManual: CGFloat = 124
+    }
+
+    /// Lebar kolom pada skala UI saat ini.
+    private static func w(_ base: CGFloat) -> CGFloat { base * Theme.uiScale }
+
+    /// Lebar minimum isi tabel pada skala saat ini, untuk scroll horizontal.
+    private static var tableMinWidth: CGFloat {
+        let fixed = Col.star + Col.source + Col.status + Col.detailMin
+            + Col.updated + Col.enabled + Col.action
+        // 6 jarak antar kolom + padding baris (14) & daftar (8) di dua sisi.
+        return w(fixed) + w(Col.spacing) * 6 + 44
+    }
+
     private var table: some View {
-        TableCard {
-            // Lebar kolom + spacing 10 HARUS identik dengan baris di bawah,
-            // dan offset horizontal header harus sama dengan offset baris
-            // (TableRowView memakai padding horizontal 14, sedangkan LazyVStack
-            // di dalamnya sudah diberi padding 8 — header pun harus +8).
-            // Ketidakcocokan offset inilah penyebab header dan isi kolom
-            // tidak sejajar vertikal.
-            HStack(spacing: 10) {
-                ColumnLabel("").frame(width: 34)
-                ColumnLabel("col_source").frame(width: 230, alignment: .leading)
-                ColumnLabel("col_status").frame(width: 110, alignment: .leading)
-                // Kolom fleksibel: lebar ideal 210 (cukup untuk
-                // "12824 dipakai · 8 tidak didukung"), sisanya diserap
-                // spacer di baris header — tombol aksi tetap menempel
-                // di kanan.
-                ColumnLabel("col_detail").frame(minWidth: 210, maxWidth: 290, alignment: .leading)
-                ColumnLabel("col_updated").frame(width: 110, alignment: .trailing)
-                ColumnLabel("col_enabled").frame(width: 46)
-                Spacer(minLength: 0)
-                ColumnLabel("")
-                    .frame(width: 98)
-                    .help(Text("action_edit_source"))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 8)
-        } content: {
-            if state.sources.isEmpty {
-                emptySources
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(state.sources) { s in
-                            TableRowView { row(s) }
-                                .contextMenu {
-                                    Button("action_edit_source") { pendingEdit = s }
-                                    Button(L10n.string("delete_source_action"), role: .destructive) {
-                                        pendingDelete = s
+        // Scroll horizontal: pada skala UI besar, isi tabel memang lebih lebar
+        // dari jendela minimum. Menggeser jauh lebih baik daripada kolom yang
+        // saling menimpa.
+        ScrollView(.horizontal, showsIndicators: true) {
+            TableCard {
+                // Lebar kolom + spacing HARUS identik dengan baris di bawah,
+                // dan offset horizontal header harus sama dengan offset baris
+                // (TableRowView memakai padding horizontal 14, sedangkan
+                // LazyVStack di dalamnya sudah diberi padding 8).
+                HStack(spacing: Self.w(Col.spacing)) {
+                    ColumnLabel("").frame(width: Self.w(Col.star))
+                    ColumnLabel("col_source").frame(width: Self.w(Col.source), alignment: .leading)
+                    ColumnLabel("col_status").frame(width: Self.w(Col.status), alignment: .leading)
+                    // Kolom fleksibel: sisanya diserap spacer — tombol aksi
+                    // tetap menempel di kanan.
+                    ColumnLabel("col_detail")
+                        .frame(minWidth: Self.w(Col.detailMin), maxWidth: Self.w(Col.detailMax),
+                               alignment: .leading)
+                    ColumnLabel("col_updated").frame(width: Self.w(Col.updated), alignment: .trailing)
+                    ColumnLabel("col_enabled").frame(width: Self.w(Col.enabled))
+                    Spacer(minLength: 0)
+                    ColumnLabel("")
+                        .frame(width: Self.w(Col.action))
+                        .help(Text("action_edit_source"))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 8)
+            } content: {
+                if state.sources.isEmpty {
+                    emptySources
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(state.sources) { s in
+                                TableRowView { row(s) }
+                                    .contextMenu {
+                                        Button("action_edit_source") { pendingEdit = s }
+                                        Button(L10n.string("delete_source_action"), role: .destructive) {
+                                            pendingDelete = s
+                                        }
+                                        Button("action_refresh") { Task { await state.refreshSource(id: s.id) } }
+                                        Divider()
+                                        Button(s.isStarred ? "action_unstar_source" : "action_star_source") {
+                                            toggleStar(s)
+                                        }
                                     }
-                                    Button("action_refresh") { Task { await state.refreshSource(id: s.id) } }
-                                    Divider()
-                                    Button(s.isStarred ? "action_unstar_source" : "action_star_source") {
-                                        toggleStar(s)
-                                    }
-                                }
+                            }
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
                 }
             }
+            // Lebar minimum mengikuti skala teks; lebih lebar dari jendela
+            // berarti digeser, bukan dimampatkan.
+            .frame(minWidth: Self.tableMinWidth, maxWidth: .infinity)
         }
         .frame(maxHeight: .infinity)
     }
 
     private func row(_ s: VPNSubscriptionSource) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Self.w(Col.spacing)) {
             Button { toggleStar(s) } label: {
                 Image(systemName: s.isStarred ? "star.fill" : "star")
                     .font(.system(size: 14 * Theme.uiScale, weight: .medium))
                     .foregroundColor(s.isStarred ? Palette.warning : Palette.textTertiary)
-                    .frame(width: 34)
+                    .frame(width: Self.w(Col.star))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -369,10 +404,10 @@ struct SourcesView: View {
                         .help(s.url)
                 }
             }
-            .frame(width: 230, alignment: .leading)
+            .frame(width: Self.w(Col.source), alignment: .leading)
 
             statusPill(s)
-                .frame(width: 110, alignment: .leading)
+                .frame(width: Self.w(Col.status), alignment: .leading)
 
             VStack(alignment: .leading, spacing: 1) {
                 if s.status == .ok, let note = countNote(s) {
@@ -395,7 +430,8 @@ struct SourcesView: View {
                     .foregroundColor(Palette.textTertiary)
                     .monospacedDigit()
             }
-            .frame(minWidth: 210, maxWidth: 290, alignment: .leading)
+            .frame(minWidth: Self.w(Col.detailMin), maxWidth: Self.w(Col.detailMax),
+                   alignment: .leading)
 
             HStack(spacing: 5) {
                 Image(systemName: "clock")
@@ -406,7 +442,7 @@ struct SourcesView: View {
                     .foregroundColor(Palette.textTertiary)
                     .lineLimit(1)
             }
-            .frame(width: 110, alignment: .trailing)
+            .frame(width: Self.w(Col.updated), alignment: .trailing)
 
             MintToggle(isOn: Binding(
                 get: { s.isEnabled },
@@ -416,7 +452,7 @@ struct SourcesView: View {
                     state.persist(onlySources: true)
                 }
             ))
-            .frame(width: 46)
+            .frame(width: Self.w(Col.enabled))
 
             Spacer(minLength: 0)
 
@@ -445,7 +481,8 @@ struct SourcesView: View {
                     pendingDelete = s
                 }
             }
-            .frame(width: s.isManualGroup ? 124 : 98, alignment: .trailing)
+            .frame(width: Self.w(s.isManualGroup ? Col.actionManual : Col.action),
+                   alignment: .trailing)
         }
     }
 
