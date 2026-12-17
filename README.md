@@ -63,6 +63,7 @@ It does **not** run or sell its own VPN servers. Instead it aggregates **free pu
 - Protocols: **Trojan, VMess, Shadowsocks, VLESS (REALITY/uTLS), Hysteria2**, plus HTTP and SOCKS5
 - Search, filter by protocol and source, sortable columns, favorites, per-node actions
 - **Multi-select** (⌘/⇧-click) for bulk ping, favorite, or copy share links
+- **Per-server detail sheet** with latency history, last failure reason, TLS/transport info and quick actions
 - **Ping** — optional fast TCP check, or the default full end-to-end probe through the real outbound; *Ping All* runs with adaptive CPU pacing, a time budget, progress and cancel
 - Dead nodes are marked after real failures, not guesses; duplicates across sources are de-duplicated
 
@@ -183,7 +184,7 @@ sudo ./scripts/install-helper.sh --uninstall   # remove
 > [!NOTE]
 > Re-install the helper after the helper binary changes. If Connect reports "helper unavailable", install it again or check `launchctl print system/com.freepn.helper`.
 
-**Run the tests** (610 unit tests / 35 files: parsers, config builder, real `sing-box check` validation, split-tunnel decisions, ping honesty, localization parity, helper security):
+**Run the tests** (617 unit tests / 35 files: parsers, config builder, real `sing-box check` validation, split-tunnel decisions, ping honesty, localization parity, helper security):
 
 ```bash
 xcodebuild -project FreePN.xcodeproj -scheme FreePN -destination 'platform=macOS' test
@@ -216,7 +217,7 @@ FreePN/                   App source
   Vendor/DotMap/          vendored MIT dotted-map renderer
 FreePNHelper/             root XPC daemon (runs the core, MAC spoofing)
 Shared/                   XPC protocol, split-tunnel logic, validators
-FreePNTests/              35 test files / 610 tests
+FreePNTests/              35 test files / 617 tests
 scripts/                  build-core · run-local · install-helper · make-dmg · notarize · geoip
 DECISIONS.md              engineering log — 98 documented decisions
 LICENSES/                 third-party licenses and attributions

@@ -106,6 +106,19 @@ public struct PingResult: Codable, Hashable {
     /// `isDeadEnd` tetap `internetOK == false`.
     public var failure: ProbeFailure?
 
+    /// Riwayat latensi TERUKUR terakhir (ms), terbaru di akhir.
+    ///
+    /// Hanya pengukuran sungguhan yang masuk: batas atas probe UDP tidak
+    /// pernah ditambahkan, karena angka itu bukan RTT. Kegagalan juga tidak
+    /// menghapus riwayat lama — grafiknya menjawab "berapa latensi node ini
+    /// belakangan", dan kegagalan terakhir sudah punya field sendiri
+    /// (`failure`/`internetOK`).
+    public var history: [Int]
+
+    /// Berapa sampel riwayat yang disimpan. Cukup untuk melihat pola singkat
+    /// tanpa membuat `ping.json` membengkak (16.000 node x 20 angka).
+    public static let historyLimit = 20
+
     /// Terbukti tidak bisa dipakai — jangan tanya connect.
     public var isDeadEnd: Bool { internetOK == false }
     /// Angka yang ditampilkan / dasar urut. Tidak ada angka yang sah untuk
@@ -114,13 +127,15 @@ public struct PingResult: Codable, Hashable {
 
     public init(nodeID: String, webLatencyMs: Int? = nil,
                 internetOK: Bool? = nil, at: Date = Date(),
-                approximate: Bool = false, failure: ProbeFailure? = nil) {
+                approximate: Bool = false, failure: ProbeFailure? = nil,
+                history: [Int] = []) {
         self.nodeID = nodeID
         self.webLatencyMs = webLatencyMs
         self.internetOK = internetOK
         self.at = at
         self.approximate = approximate
         self.failure = failure
+        self.history = history
     }
 
     // Backward-compat: `ping.json`/state lama tanpa key `approximate` tetap
@@ -128,7 +143,7 @@ public struct PingResult: Codable, Hashable {
     // sintesis membuat satu field baru yang WAJIB membuat seluruh file lama
     // gagal decode — dan itu berarti semua riwayat ping user hilang diam-diam.
     private enum CodingKeys: String, CodingKey {
-        case nodeID, webLatencyMs, internetOK, at, approximate, failure
+        case nodeID, webLatencyMs, internetOK, at, approximate, failure, history
     }
 
     public init(from decoder: Decoder) throws {
@@ -139,6 +154,16 @@ public struct PingResult: Codable, Hashable {
         at = try c.decodeIfPresent(Date.self, forKey: .at) ?? Date()
         approximate = try c.decodeIfPresent(Bool.self, forKey: .approximate) ?? false
         failure = try c.decodeIfPresent(ProbeFailure.self, forKey: .failure)
+        // ping.json versi lama tidak punya riwayat -> daftar kosong, bukan gagal.
+        history = try c.decodeIfPresent([Int].self, forKey: .history) ?? []
+    }
+
+    /// Tambahkan satu pengukuran ke riwayat, dipotong dari yang tertua.
+    private func recording(_ ms: Int) -> [Int] {
+        var h = history
+        h.append(ms)
+        if h.count > Self.historyLimit { h.removeFirst(h.count - Self.historyLimit) }
+        return h
     }
 
     /// Terapkan verdict probe. `skipped` (probe tidak sempat jalan) HARUS
@@ -147,10 +172,17 @@ public struct PingResult: Codable, Hashable {
     /// Verdict yang benar membesarkan ulang `at`, karena itu pengukuran baru.
     public func applying(_ verdict: ProbeVerdict) -> PingResult {
         switch verdict {
-        case .ok(let ms):     return PingResult(nodeID: nodeID, webLatencyMs: ms, internetOK: true)
-        case .noInternet:    return PingResult(nodeID: nodeID, webLatencyMs: nil, internetOK: false)
+        case .ok(let ms):
+            return PingResult(nodeID: nodeID, webLatencyMs: ms, internetOK: true,
+                              history: recording(ms))
+        case .noInternet:
+            // Riwayat lama TETAP: yang gagal adalah percobaan ini, bukan
+            // pengukuran sebelumnya.
+            return PingResult(nodeID: nodeID, webLatencyMs: nil, internetOK: false,
+                              history: history)
         case .failed(let why):
-            return PingResult(nodeID: nodeID, webLatencyMs: nil, internetOK: false, failure: why)
+            return PingResult(nodeID: nodeID, webLatencyMs: nil, internetOK: false,
+                              failure: why, history: history)
         case .skipped:       return self
         }
     }
@@ -179,12 +211,15 @@ public struct PingResult: Codable, Hashable {
     public func applying(_ outcome: ServerPingOutcome) -> PingResult {
         switch outcome {
         case .replied(let ms):
-            return PingResult(nodeID: nodeID, webLatencyMs: ms, internetOK: true)
+            return PingResult(nodeID: nodeID, webLatencyMs: ms, internetOK: true,
+                              history: recording(ms))
         case .aliveUpperBound(let ms):
+            // Batas atas BUKAN RTT: tidak masuk riwayat.
             return PingResult(nodeID: nodeID, webLatencyMs: ms, internetOK: nil,
-                              approximate: true)
+                              approximate: true, history: history)
         case .dead:
-            return PingResult(nodeID: nodeID, webLatencyMs: nil, internetOK: false)
+            return PingResult(nodeID: nodeID, webLatencyMs: nil, internetOK: false,
+                              history: history)
         }
     }
 }

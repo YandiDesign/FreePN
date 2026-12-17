@@ -6044,3 +6044,27 @@ mencari "semua server Jepang" hanya bisa lewat teks yang kebetulan memuat nama.
 **Verifikasi.** 610 test lulus (3 baru: case-insensitive + kombinasi,
 sasaran ping, dan cache `countryCounts` yang tidak tersaring), build sukses,
 localization EN == ID.
+
+## D113 — Sheet detail node + riwayat latensi
+
+**Latar.** Tabel Server hanya menampilkan satu angka. Tidak ada tempat untuk
+melihat riwayat sebuah node, sebab gagal terakhir, atau detail TLS/transport.
+
+**Keputusan.**
+
+- Riwayat disimpan di `PingResult.history` (maks 20 sampel). Hanya pengukuran
+  NYATA yang masuk: batas atas probe UDP tidak, karena itu bukan RTT.
+  Kegagalan TIDAK menghapus riwayat lama — percobaan terakhir sudah diwakili
+  `failure`/`internetOK`, sedangkan riwayat menjawab "berapa latensinya
+  belakangan".
+- Decoder tetap toleran: `ping.json` lama tanpa `history` tetap terbaca
+  (kelas kehilangan-data yang sama dengan catatan D61).
+- Sheet dibuka dari context menu baris Server. Isinya: identitas + sumber,
+  endpoint (bisa disalin), negara, protokol/cipher/flow, transport, ringkasan
+  TLS, grafik riwayat, kegagalan terakhir, dan aksi cepat (sambung, ping,
+  salin share link, favorit).
+- Skala bar diekstrak sebagai fungsi murni (`NodeDetailView.barFractions`)
+  supaya bisa diuji tanpa merender.
+
+**Verifikasi.** 617 test lulus (5 test riwayat ping + 2 test skala bar), build
+sukses.

@@ -174,3 +174,57 @@ final class PingResultLegacyDecodeTests: XCTestCase {
         XCTAssertTrue(back.approximate, "penanda batas atas harus bertahan lewat encode/decode")
     }
 }
+
+/// Riwayat latensi per node: hanya pengukuran nyata yang masuk, dipotong, dan
+/// tidak hilang saat percobaan gagal.
+final class PingHistoryTests: XCTestCase {
+    func testOnlyRealMeasurementsAreRecordedAndCapped() {
+        var r = PingResult(nodeID: "n")
+        for i in 1...(PingResult.historyLimit + 5) {
+            r = r.applying(.ok(i))
+        }
+        XCTAssertEqual(r.history.count, PingResult.historyLimit)
+        XCTAssertEqual(r.history.last, PingResult.historyLimit + 5)
+    }
+
+    func testFailureKeepsPastHistory() {
+        let r = PingResult(nodeID: "n").applying(.ok(100)).applying(.failed(.timeout))
+        XCTAssertEqual(r.history, [100])
+        XCTAssertEqual(r.failure, .timeout)
+    }
+
+    func testUpperBoundIsNotRecordedAsLatency() {
+        let r = PingResult(nodeID: "n").applying(.aliveUpperBound(1500))
+        XCTAssertTrue(r.history.isEmpty, "batas atas bukan RTT")
+        XCTAssertTrue(r.approximate)
+    }
+
+    /// `ping.json` lama tidak punya riwayat -> harus tetap terbaca.
+    func testLegacyJSONWithoutHistoryDecodes() throws {
+        let json = #"{"nodeID":"a","webLatencyMs":42,"internetOK":true}"#
+        let r = try JSONDecoder().decode(PingResult.self, from: Data(json.utf8))
+        XCTAssertEqual(r.webLatencyMs, 42)
+        XCTAssertTrue(r.history.isEmpty)
+    }
+
+    func testHistorySurvivesEncodingRoundTrip() throws {
+        let r = PingResult(nodeID: "a").applying(.ok(11)).applying(.ok(22))
+        let back = try JSONDecoder().decode(PingResult.self, from: JSONEncoder().encode(r))
+        XCTAssertEqual(back.history, [11, 22])
+    }
+}
+
+/// Skala bar riwayat di sheet detail node.
+final class NodeDetailBarTests: XCTestCase {
+    func testFractionsAreRelativeToPeakWithFloor() {
+        let f = NodeDetailView.barFractions([100, 200, 1])
+        XCTAssertEqual(f[1], 1.0, accuracy: 0.0001)
+        XCTAssertEqual(f[0], 0.5, accuracy: 0.0001)
+        XCTAssertEqual(f[2], 0.05, accuracy: 0.0001, "sampel kecil tetap terlihat")
+    }
+
+    func testEmptyAndZeroAreSafe() {
+        XCTAssertTrue(NodeDetailView.barFractions([]).isEmpty)
+        XCTAssertEqual(NodeDetailView.barFractions([0, 0]), [0.05, 0.05])
+    }
+}

@@ -553,3 +553,15 @@
 
 "filter_all_countries" = "Semua negara";
 "filter_country_help" = "Tampilkan hanya server dari negara ini";
+
+"node_detail_open" = "Detail…";
+"node_detail_source" = "Sumber:";
+"node_detail_endpoint" = "Endpoint";
+"node_detail_country" = "Negara";
+"node_detail_protocol" = "Protokol";
+"node_detail_transport" = "Transport";
+"node_detail_tls" = "TLS";
+"node_detail_history" = "Riwayat latensi";
+"node_detail_no_history" = "Belum ada pengukuran. Ping server ini untuk memulai riwayatnya.";
+"node_detail_stats" = "%1$d ms min · %2$d ms rata-rata · %3$d ms maks";
+"node_detail_last_failure" = "Kegagalan terakhir";

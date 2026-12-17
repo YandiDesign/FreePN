@@ -6,6 +6,8 @@ import AppKit
 struct ServersView: View {
     @EnvironmentObject var state: AppState
     @State private var showPingLog = false
+    /// Node yang sheet detailnya terbuka.
+    @State private var detailNode: ProxyNode? = nil
     /// Titik awal ⇧-klik. Disimpan di view, bukan AppState: ia hanya berarti
     /// selama tabel ini tampil.
     @State private var selectionAnchor: String? = nil
@@ -22,6 +24,7 @@ struct ServersView: View {
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(isPresented: $showPingLog) { pingLogSheet }
+        .sheet(item: $detailNode) { n in NodeDetailView(node: n) }
     }
 
     // MARK: - Kepala halaman
@@ -668,6 +671,9 @@ struct ServersView: View {
         .contextMenu {
             Button { connectPressed(n) } label: {
                 Label(NodeConnectButton.help(connectState(for: n)), systemImage: "power")
+            }
+            Button { detailNode = n } label: {
+                Label("node_detail_open", systemImage: "info.circle")
             }
             Button { Task { await state.pingOne(n) } } label: {
                 Label("action_ping", systemImage: "speedometer")

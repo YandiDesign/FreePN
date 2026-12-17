@@ -553,3 +553,15 @@
 
 "filter_all_countries" = "All countries";
 "filter_country_help" = "Show only servers from this country";
+
+"node_detail_open" = "Details…";
+"node_detail_source" = "Source:";
+"node_detail_endpoint" = "Endpoint";
+"node_detail_country" = "Country";
+"node_detail_protocol" = "Protocol";
+"node_detail_transport" = "Transport";
+"node_detail_tls" = "TLS";
+"node_detail_history" = "Latency history";
+"node_detail_no_history" = "No measurements yet. Ping this server to start the history.";
+"node_detail_stats" = "%1$d ms min · %2$d ms avg · %3$d ms max";
+"node_detail_last_failure" = "Last failure";
